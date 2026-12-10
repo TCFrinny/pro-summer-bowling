@@ -60,10 +60,12 @@ export interface SideLinescoreEditorProps {
   /** Test prefix used by the child GameEditors. e.g. `side-A` produces
    *  `side-A-g1-mark-0` through `side-A-g3-cum-9`. */
   testPrefix?: string;
+  /** Show each game's "Paste Linescore" Excel importer (historical only). */
+  enablePaste?: boolean;
 }
 
 export function SideLinescoreEditor({
-  label, handicap, disabled, state, onChange, testPrefix,
+  label, handicap, disabled, state, onChange, testPrefix, enablePaste,
 }: SideLinescoreEditorProps) {
   const [, force] = useState(0);
   const set = useCallback(
@@ -108,6 +110,7 @@ export function SideLinescoreEditor({
           value={state.games[i]}
           onChange={(next) => set(i, next)}
           testPrefix={testPrefix ? `${testPrefix}-g${i + 1}` : undefined}
+          {...(enablePaste ? { enablePaste: true } : {})}
         />
       ))}
     </div>

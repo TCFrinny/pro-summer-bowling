@@ -715,9 +715,9 @@ function ResultEntryForm({
       ) : (
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           <SideLinescoreEditor label={slot.nameA ?? "A"} handicap={handicapA}
-            disabled={statusA === "absent"} state={lineA} onChange={setLineA} testPrefix="hist-side-A" />
+            disabled={statusA === "absent"} state={lineA} onChange={setLineA} testPrefix="hist-side-A" enablePaste />
           <SideLinescoreEditor label={slot.nameB ?? "B"} handicap={handicapB}
-            disabled={statusB === "absent"} state={lineB} onChange={setLineB} testPrefix="hist-side-B" />
+            disabled={statusB === "absent"} state={lineB} onChange={setLineB} testPrefix="hist-side-B" enablePaste />
         </div>
       )}
 

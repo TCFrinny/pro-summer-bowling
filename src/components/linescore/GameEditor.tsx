@@ -7,10 +7,17 @@
  * and reports the current parse result upstream via `onChange`.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { buildGameFromInput, type GameBuildResult } from "@/lib/frame-input";
+import {
+  LINESCORE_PASTE_HELP,
+  LINESCORE_PASTE_SUCCESS,
+  applyLinescorePaste,
+} from "@/lib/linescore-paste";
 
 export interface GameEditorState {
   marks: string[];         // length 10
@@ -30,9 +37,31 @@ export interface GameEditorProps {
    *  input becomes `${testPrefix}-mark-${i}` and cumulative
    *  `${testPrefix}-cum-${i}` where `i` is 0..9. */
   testPrefix?: string;
+  /** Show the "Paste Linescore" Excel importer (historical entry only).
+   *  Pasting only fills the editable fields — it never saves. */
+  enablePaste?: boolean;
 }
 
-export function GameEditor({ label, value, onChange, onResult, testPrefix }: GameEditorProps) {
+export function GameEditor({ label, value, onChange, onResult, testPrefix, enablePaste }: GameEditorProps) {
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pasteDone, setPasteDone] = useState(false);
+
+  const populateFromPaste = () => {
+    const applied = applyLinescorePaste(value, pasteText);
+    if (!applied.ok) {
+      setPasteError(applied.error);
+      setPasteDone(false);
+      return;
+    }
+    onChange(applied.state);
+    setPasteText("");
+    setPasteError(null);
+    setPasteOpen(false);
+    setPasteDone(true);
+  };
+
   const result = useMemo(() => {
     // Only attempt to build when every field has content — otherwise we'd
     // spam errors while the admin is still typing.
@@ -49,11 +78,13 @@ export function GameEditor({ label, value, onChange, onResult, testPrefix }: Gam
   useMemo(() => { onResult?.(result); return null; }, [result, onResult]);
 
   const setMark = (i: number, v: string) => {
+    setPasteDone(false);
     const marks = [...value.marks];
     marks[i] = v;
     onChange({ ...value, marks });
   };
   const setCum = (i: number, v: string) => {
+    setPasteDone(false);
     const cumulatives = [...value.cumulatives];
     cumulatives[i] = v;
     onChange({ ...value, cumulatives });
@@ -64,8 +95,25 @@ export function GameEditor({ label, value, onChange, onResult, testPrefix }: Gam
   return (
     <div className="rounded-md border border-border bg-background/40 p-2">
       <div className="mb-1 flex items-center justify-between">
-        <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
-          {label}
+        <div className="flex items-center gap-2">
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+            {label}
+          </div>
+          {enablePaste && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[10px]"
+              onClick={() => {
+                setPasteOpen((o) => !o);
+                setPasteError(null);
+              }}
+              data-testid={testPrefix ? `${testPrefix}-paste-toggle` : undefined}
+            >
+              {pasteOpen ? "Cancel Paste" : "Paste Linescore"}
+            </Button>
+          )}
         </div>
         <div className="text-xs">
           {currentScratch != null ? (
@@ -77,6 +125,52 @@ export function GameEditor({ label, value, onChange, onResult, testPrefix }: Gam
           )}
         </div>
       </div>
+      {enablePaste && pasteOpen && (
+        <div className="mb-2 space-y-1 rounded-md border border-dashed border-border p-2">
+          <p className="text-[10px] text-muted-foreground">{LINESCORE_PASTE_HELP}</p>
+          <Textarea
+            autoFocus
+            value={pasteText}
+            onChange={(e) => {
+              setPasteText(e.target.value);
+              setPasteError(null);
+            }}
+            rows={3}
+            wrap="off"
+            spellCheck={false}
+            className="min-h-0 font-mono text-xs"
+            aria-label={`${label} paste linescore`}
+            data-testid={testPrefix ? `${testPrefix}-paste-text` : undefined}
+          />
+          {pasteError && (
+            <p
+              role="alert"
+              className="text-[11px] text-destructive"
+              data-testid={testPrefix ? `${testPrefix}-paste-error` : undefined}
+            >
+              {pasteError}
+            </p>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={populateFromPaste}
+            disabled={pasteText.trim() === ""}
+            data-testid={testPrefix ? `${testPrefix}-paste-apply` : undefined}
+          >
+            Populate Game
+          </Button>
+        </div>
+      )}
+      {enablePaste && pasteDone && !pasteOpen && (
+        <p
+          className="mb-1 text-[11px] text-gold"
+          data-testid={testPrefix ? `${testPrefix}-paste-done` : undefined}
+        >
+          {LINESCORE_PASTE_SUCCESS}
+        </p>
+      )}
       <div className="grid grid-cols-10 gap-1 text-center">
         {Array.from({ length: 10 }).map((_, i) => (
           <div key={i} className="text-[9px] uppercase tracking-widest text-muted-foreground">
