@@ -171,9 +171,11 @@ function pushHistoricalSide(
   if (!games) return;
   const ls = side === "A" ? m.linescoreA : m.linescoreB;
   const personRef = side === "A" ? m.actualA : m.actualB;
+  // v2.0.13: a substitute side with no known identity credits nobody.
+  if (!personRef) return;
   const opponentRef = (oppAbsent || !oppHas)
     ? null
-    : (side === "A" ? m.actualB : m.actualA);
+    : ((side === "A" ? m.actualB : m.actualA) || null);
   const entryAverage = side === "A" ? m.entryAverageA : m.entryAverageB;
   for (let i = 0; i < 3; i++) {
     if (games[i] == null) continue;

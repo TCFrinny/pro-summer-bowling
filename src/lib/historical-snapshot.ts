@@ -201,6 +201,33 @@ export interface HistoricalSnapshot {
 }
 
 // -----------------------------------------------------------------------
+// v2.0.13 — scheduled-vs-actual identity normalization (read-time safe).
+//
+// Attribution rule: points + handicap pinfall follow the SCHEDULED
+// rostered bowler; every personal bowling number follows the bowler who
+// PHYSICALLY rolled. The substitute flag alone is not trusted: a side
+// whose actual participant ref differs from the scheduled ref is a
+// substitute side even when an older snapshot omitted `isSubA/isSubB`.
+// A substitute side with no actual ref keeps its flag and gets an empty
+// actual ref, so nobody (least of all the scheduled bowler) inherits the
+// scores and no identity is invented. Pure; returns the same object when
+// nothing needs correcting. Never touches stored source results.
+// -----------------------------------------------------------------------
+export function normalizeHistoricalMatchIdentity(m: HistoricalMatch): HistoricalMatch {
+  const side = (scheduled: string, actual: unknown, isSub: unknown, absent: unknown) => {
+    const a = typeof actual === "string" && actual.length > 0 ? actual : null;
+    if (absent === true) return { actual: a ?? scheduled, isSub: false };
+    const sub = isSub === true || (a !== null && a !== scheduled);
+    return { actual: a ?? (sub ? "" : scheduled), isSub: sub };
+  };
+  const A = side(m.scheduledA, m.actualA, m.isSubA, m.absentA);
+  const B = side(m.scheduledB, m.actualB, m.isSubB, m.absentB);
+  if (A.actual === m.actualA && A.isSub === m.isSubA
+      && B.actual === m.actualB && B.isSub === m.isSubB) return m;
+  return { ...m, actualA: A.actual, isSubA: A.isSub, actualB: B.actual, isSubB: B.isSub };
+}
+
+// -----------------------------------------------------------------------
 // Shared accumulator: personal stats + advanced from full linescores.
 // -----------------------------------------------------------------------
 
@@ -331,15 +358,16 @@ export function buildHistoricalParticipantStats(input: {
   }
 
   for (const w of input.weeks) {
-    for (const m of w.matches) {
-      if (!m.absentA && m.scratchGamesA) {
+    for (const raw of w.matches) {
+      const m = normalizeHistoricalMatchIdentity(raw);
+      if (!m.absentA && m.scratchGamesA && m.actualA) {
         const p = partByRef.get(m.actualA);
         const role = p?.role ?? (m.isSubA ? "substitute" : "rostered");
         const target = ensure(m.actualA, role);
         creditPersonalScratch(target, m.scratchGamesA, m.scratchTotalA, m.entryAverageA);
         if (m.linescoreA) addLinescoreToPersonal(target, m.linescoreA);
       }
-      if (!m.absentB && m.scratchGamesB) {
+      if (!m.absentB && m.scratchGamesB && m.actualB) {
         const p = partByRef.get(m.actualB);
         const role = p?.role ?? (m.isSubB ? "substitute" : "rostered");
         const target = ensure(m.actualB, role);
@@ -431,7 +459,8 @@ export function buildHistoricalStandings(input: {
   }
 
   for (const w of input.weeks) {
-    for (const m of w.matches) {
+    for (const raw of w.matches) {
+      const m = normalizeHistoricalMatchIdentity(raw);
       // POINTS + HANDICAP-PINFALL credit scheduled bowler.
       const sa = ensure(m.scheduledA);
       const sb = ensure(m.scheduledB);
@@ -542,7 +571,10 @@ export function buildHistoricalStandings(input: {
  *  writer always stores the FULL snapshot; this function is what public
  *  readers must apply before rendering anything a spectator sees. */
 export function filterPublicHistoricalSnapshot(snap: HistoricalSnapshot): HistoricalSnapshot {
-  const publishedWeeks = snap.weeks.filter((w) => w.published);
+  const publishedWeeks = snap.weeks.filter((w) => w.published).map((w) => {
+    const matches = w.matches.map(normalizeHistoricalMatchIdentity);
+    return matches.every((m, i) => m === w.matches[i]) ? w : { ...w, matches };
+  });
   const standings = buildHistoricalStandings({
     participants: snap.participants,
     weeks: publishedWeeks,
