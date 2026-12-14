@@ -13,11 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { buildGameFromInput, type GameBuildResult } from "@/lib/frame-input";
-import {
-  LINESCORE_PASTE_HELP,
-  LINESCORE_PASTE_SUCCESS,
-  applyLinescorePaste,
-} from "@/lib/linescore-paste";
+import { LINESCORE_PASTE_HELP, LINESCORE_PASTE_SUCCESS } from "@/lib/linescore-paste";
+import { applyLinescorePasteToGame } from "@/lib/historical-partial";
 
 export interface GameEditorState {
   marks: string[];         // length 10
@@ -40,16 +37,24 @@ export interface GameEditorProps {
   /** Show the "Paste Linescore" Excel importer (historical entry only).
    *  Pasting only fills the editable fields — it never saves. */
   enablePaste?: boolean;
+  /** Archived partial matches only. When `onBowledChange` is supplied a
+   *  per-game "Bowled" checkbox is shown; `bowled === false` hides the
+   *  frame fields and the paste importer for this game. */
+  bowled?: boolean;
+  onBowledChange?: (bowled: boolean) => void;
 }
 
-export function GameEditor({ label, value, onChange, onResult, testPrefix, enablePaste }: GameEditorProps) {
+export function GameEditor({
+  label, value, onChange, onResult, testPrefix, enablePaste, bowled, onBowledChange,
+}: GameEditorProps) {
+  const isBowled = bowled !== false;
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [pasteDone, setPasteDone] = useState(false);
 
   const populateFromPaste = () => {
-    const applied = applyLinescorePaste(value, pasteText);
+    const applied = applyLinescorePasteToGame(isBowled, value, pasteText);
     if (!applied.ok) {
       setPasteError(applied.error);
       setPasteDone(false);
@@ -92,6 +97,41 @@ export function GameEditor({ label, value, onChange, onResult, testPrefix, enabl
 
   const currentScratch = result.game?.scratchTotal ?? null;
 
+  const bowledToggle = onBowledChange ? (
+    <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+      <input
+        type="checkbox"
+        checked={isBowled}
+        onChange={(e) => {
+          setPasteOpen(false);
+          setPasteText("");
+          setPasteError(null);
+          setPasteDone(false);
+          onBowledChange(e.target.checked);
+        }}
+        data-testid={testPrefix ? `${testPrefix}-bowled` : undefined}
+      />
+      Bowled
+    </label>
+  ) : null;
+
+  if (!isBowled) {
+    return (
+      <div className="rounded-md border border-dashed border-border bg-background/20 p-2">
+        <div className="flex items-center gap-2">
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
+          {bowledToggle}
+          <span
+            className="ml-auto text-[11px] text-muted-foreground"
+            data-testid={testPrefix ? `${testPrefix}-not-bowled` : undefined}
+          >
+            Absent this game — not bowled, no score recorded
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-md border border-border bg-background/40 p-2">
       <div className="mb-1 flex items-center justify-between">
@@ -99,6 +139,7 @@ export function GameEditor({ label, value, onChange, onResult, testPrefix, enabl
           <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
             {label}
           </div>
+          {bowledToggle}
           {enablePaste && (
             <Button
               type="button"

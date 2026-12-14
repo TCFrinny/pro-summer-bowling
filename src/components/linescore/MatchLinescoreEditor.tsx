@@ -62,10 +62,15 @@ export interface SideLinescoreEditorProps {
   testPrefix?: string;
   /** Show each game's "Paste Linescore" Excel importer (historical only). */
   enablePaste?: boolean;
+  /** Archived partial matches only: per-game Bowled / Not Bowled. Marking a
+   *  game Not Bowled clears its frame fields. Omitted = no toggles. */
+  gamesBowled?: [boolean, boolean, boolean];
+  onGamesBowledChange?: (next: [boolean, boolean, boolean]) => void;
 }
 
 export function SideLinescoreEditor({
   label, handicap, disabled, state, onChange, testPrefix, enablePaste,
+  gamesBowled, onGamesBowledChange,
 }: SideLinescoreEditorProps) {
   const [, force] = useState(0);
   const set = useCallback(
@@ -111,6 +116,16 @@ export function SideLinescoreEditor({
           onChange={(next) => set(i, next)}
           testPrefix={testPrefix ? `${testPrefix}-g${i + 1}` : undefined}
           {...(enablePaste ? { enablePaste: true } : {})}
+          {...(gamesBowled && onGamesBowledChange ? {
+            bowled: gamesBowled[i] !== false,
+            onBowledChange: (b: boolean) => {
+              const next: [boolean, boolean, boolean] = [gamesBowled[0], gamesBowled[1], gamesBowled[2]];
+              next[i] = b;
+              onGamesBowledChange(next);
+              // Not Bowled: drop any frames already typed for this game.
+              if (!b) set(i, emptyGameEditorState());
+            },
+          } : {})}
         />
       ))}
     </div>

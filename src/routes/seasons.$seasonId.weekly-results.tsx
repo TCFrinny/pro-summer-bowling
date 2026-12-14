@@ -2,6 +2,8 @@
  *  FULL_LINESCORE rows show the frame-by-frame linescore using the shared
  *  GameLinescore component. GAME_SCORES rows show a clear "frame linescore
  *  unavailable" placeholder. */
+import { bowledGameScores, formatHistoricalGame, isCompleteSet } from "@/lib/historical-partial";
+import { NotBowledGame } from "@/components/linescore/NotBowledGame";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -79,7 +81,7 @@ function SideRow({
   label, scheduledName, isSub, absent, hasData, scratch, scratchTotal, hdcpTotal, points, linescore, open, onToggle, detailMode,
 }: {
   label: string; scheduledName: string; isSub: boolean; absent: boolean; hasData: boolean;
-  scratch: [number, number, number] | null;
+  scratch: HistoricalMatch["scratchGamesA"];
   scratchTotal: number; hdcpTotal: number; points: number;
   linescore: HistoricalMatch["linescoreA"];
   open: boolean; onToggle: () => void;
@@ -95,7 +97,15 @@ function SideRow({
         </div>
         <div className="flex items-center gap-3 text-xs">
           {hasData && scratch ? (
-            <span>{scratch[0]} · {scratch[1]} · {scratch[2]} · scratch <b>{scratchTotal}</b> · hdcp <b>{hdcpTotal}</b></span>
+            <span>
+              {formatHistoricalGame(scratch[0])} · {formatHistoricalGame(scratch[1])} · {formatHistoricalGame(scratch[2])}
+              {" · scratch "}<b>{scratchTotal}</b> · hdcp <b>{hdcpTotal}</b>
+              {!isCompleteSet(scratch) && (
+                <span className="ml-1 text-[10px] text-muted-foreground">
+                  ({bowledGameScores(scratch).length} of 3 games bowled)
+                </span>
+              )}
+            </span>
           ) : (
             <span className="text-muted-foreground">— · — · — · —</span>
           )}
@@ -110,7 +120,9 @@ function SideRow({
           </button>
           {open && (
             <div className="mt-2 grid gap-2">
-              {linescore.map((g, i) => <GameLinescore key={i} game={g} index={i} />)}
+              {linescore.map((g, i) => g
+                ? <GameLinescore key={i} game={g} index={i} />
+                : <NotBowledGame key={i} index={i} />)}
             </div>
           )}
         </div>

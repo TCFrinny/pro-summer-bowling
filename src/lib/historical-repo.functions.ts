@@ -32,8 +32,10 @@ import {
   type HistoricalSideInput,
 } from "@/lib/historical-scoring";
 import {
+  buildHistoricalMatchFromStored,
   buildHistoricalParticipantStats,
   buildHistoricalStandings,
+  type StoredHistoricalSide,
   dedupeHistoricalContributions,
   deriveHistoricalChampion,
   filterPublicHistoricalSnapshot,
@@ -46,6 +48,10 @@ import {
 } from "@/lib/historical-snapshot";
 import { compareLanePairSlotCamel, compareLanePairSlotSnake } from "@/lib/lane-pair-order";
 import { summarizeGame, validateGame, type FrameLinescore, type GameLinescore } from "@/lib/duckpin";
+import {
+  isPartialMask, resolveGamesBowled, validatePartialMatch,
+  type GamesBowledMask, type NullableGameTriple, type NullableLinescoreTriple,
+} from "@/lib/historical-partial";
 import {
   extractHistoricalAdvancedContribution,
   type CareerAdvancedContribution,
@@ -99,9 +105,11 @@ function coerceFrameArray(raw: unknown, ctx: string): FrameLinescore[] {
  *  submitted per-game total does not equal the recomputed scratchTotal. */
 export function canonicalizeSideLinescore(
   rawSide: unknown,
-  submittedGameScores: readonly [number, number, number] | null,
+  submittedGameScores: readonly (number | null)[] | null,
   ctx: string,
-): [GameLinescore, GameLinescore, GameLinescore] {
+  /** v2.0.15: games not bowled carry no linescore. Omitted = all bowled. */
+  gamesBowled?: readonly boolean[] | null,
+): NullableLinescoreTriple {
   const gamesRaw = Array.isArray(rawSide) ? rawSide
     : (rawSide && typeof rawSide === "object" && Array.isArray((rawSide as { games?: unknown }).games))
       ? (rawSide as { games: unknown[] }).games
@@ -109,9 +117,17 @@ export function canonicalizeSideLinescore(
   if (!gamesRaw || gamesRaw.length !== 3) {
     throw new Error(`${ctx}: linescore must contain exactly 3 games.`);
   }
-  const out: GameLinescore[] = [];
+  const mask = resolveGamesBowled(gamesBowled);
+  const out: (GameLinescore | null)[] = [];
   for (let gi = 0; gi < 3; gi++) {
     const gameCtx = `${ctx} game ${gi + 1}`;
+    if (!mask[gi]) {
+      if (gamesRaw[gi] != null) {
+        throw new Error(`${gameCtx}: marked Not Bowled and must not have a frame linescore.`);
+      }
+      out.push(null);
+      continue;
+    }
     const frames = coerceFrameArray(gamesRaw[gi], gameCtx);
     const canonical = summarizeGame(frames);
     validateGame(canonical, gameCtx);
@@ -612,13 +628,14 @@ const participationSchema = z.object({
   entryAverage: z.number().min(0).max(300),
   handicap: z.number().min(0).max(300),
   absentScores: z.tuple([z.number(), z.number(), z.number()]).nullable().optional(),
+  /** v2.0.15: per-game participation for a non-absent side. Omitted =
+   *  all three games bowled. */
+  gamesBowled: z.tuple([z.boolean(), z.boolean(), z.boolean()]).nullable().optional(),
 });
 
-const gameScoreTuple = z.tuple([
-  z.number().int().min(0).max(300),
-  z.number().int().min(0).max(300),
-  z.number().int().min(0).max(300),
-]).nullable();
+// A `null` entry is a game that was NOT BOWLED (partial match).
+const gameScoreEntry = z.number().int().min(0).max(300).nullable();
+const gameScoreTuple = z.tuple([gameScoreEntry, gameScoreEntry, gameScoreEntry]).nullable();
 
 const resultSchema = z.object({
   seasonId: z.string().uuid(),
@@ -639,7 +656,10 @@ const resultSchema = z.object({
   allowPublished: z.boolean().optional(),
 });
 
-function participationInput(p: z.infer<typeof participationSchema>, scores: [number, number, number] | null): HistoricalSideInput {
+function participationInput(
+  p: Pick<z.infer<typeof participationSchema>, "status" | "handicap" | "absentScores">,
+  scores: NullableGameTriple | null,
+): HistoricalSideInput {
   if (p.status === "absent") {
     return {
       gameScores: [null, null, null],
@@ -732,6 +752,30 @@ export const adminSaveHistoricalMatchResult = createServerFn({ method: "POST" })
       }
     }
 
+    // v2.0.15 per-game participation (partial match). A game marked Bowled
+    // needs its score/linescore, a game marked Not Bowled must have none,
+    // all-three-not-bowled is routed to whole-match Absent, and a partial
+    // match needs the existing points override.
+    const partialError = validatePartialMatch({
+      detailMode: data.detailMode,
+      sideA: {
+        name: frozenA.name || "Side A", status: data.sideA.status,
+        gamesBowled: data.sideA.gamesBowled, gameScores: data.gameScoresA,
+        linescore: Array.isArray(data.linescoreA) ? data.linescoreA : null,
+      },
+      sideB: {
+        name: frozenB.name || "Side B", status: data.sideB.status,
+        gamesBowled: data.sideB.gamesBowled, gameScores: data.gameScoresB,
+        linescore: Array.isArray(data.linescoreB) ? data.linescoreB : null,
+      },
+      hasOverride: !!data.pointOverride,
+    });
+    if (partialError) throw new Error(partialError);
+    const maskA: GamesBowledMask | null = bowledA && isPartialMask(data.sideA.gamesBowled)
+      ? resolveGamesBowled(data.sideA.gamesBowled) : null;
+    const maskB: GamesBowledMask | null = bowledB && isPartialMask(data.sideB.gamesBowled)
+      ? resolveGamesBowled(data.sideB.gamesBowled) : null;
+
     const aHas = sideHasScores(data.sideA);
     const bHas = sideHasScores(data.sideB);
     if ((!aHas || !bHas) && !data.pointOverride) {
@@ -746,6 +790,7 @@ export const adminSaveHistoricalMatchResult = createServerFn({ method: "POST" })
       entryAverage: frozenA.entryAverage,
       handicap: frozenA.handicap,
       absentScores: data.sideA.absentScores ?? null,
+      ...(maskA ? { gamesBowled: maskA } : {}),
     };
     const frozenSideB = {
       status: data.sideB.status,
@@ -754,6 +799,7 @@ export const adminSaveHistoricalMatchResult = createServerFn({ method: "POST" })
       entryAverage: frozenB.entryAverage,
       handicap: frozenB.handicap,
       absentScores: data.sideB.absentScores ?? null,
+      ...(maskB ? { gamesBowled: maskB } : {}),
     };
 
     const sideA = participationInput(frozenSideA, data.gameScoresA ?? null);
@@ -777,17 +823,17 @@ export const adminSaveHistoricalMatchResult = createServerFn({ method: "POST" })
     // Canonicalize FULL_LINESCORE payloads — recompute frames-only
     // metrics via summarizeGame; reject any tampered derived count or
     // any submitted game score that disagrees with the recomputed total.
-    let canonicalLineA: [GameLinescore, GameLinescore, GameLinescore] | null = null;
-    let canonicalLineB: [GameLinescore, GameLinescore, GameLinescore] | null = null;
+    let canonicalLineA: NullableLinescoreTriple | null = null;
+    let canonicalLineB: NullableLinescoreTriple | null = null;
     if (data.detailMode === "full_linescore") {
       if (bowledA) {
         canonicalLineA = canonicalizeSideLinescore(
-          data.linescoreA, data.gameScoresA, `Side A (${frozenA.name || "A"})`,
+          data.linescoreA, data.gameScoresA, `Side A (${frozenA.name || "A"})`, maskA,
         );
       }
       if (bowledB) {
         canonicalLineB = canonicalizeSideLinescore(
-          data.linescoreB, data.gameScoresB, `Side B (${frozenB.name || "B"})`,
+          data.linescoreB, data.gameScoresB, `Side B (${frozenB.name || "B"})`, maskB,
         );
       }
     }
@@ -838,8 +884,8 @@ export const adminGetHistoricalMatchResult = createServerFn({ method: "GET" })
         sideB: r.side_b as z.infer<typeof participationSchema>,
         linescoreA: r.linescore_a ?? null,
         linescoreB: r.linescore_b ?? null,
-        gameScoresA: (r.game_scores_a as number[] | null) ?? null,
-        gameScoresB: (r.game_scores_b as number[] | null) ?? null,
+        gameScoresA: (r.game_scores_a as (number | null)[] | null) ?? null,
+        gameScoresB: (r.game_scores_b as (number | null)[] | null) ?? null,
         pointsA: r.points_a != null ? Number(r.points_a) : 0,
         pointsB: r.points_b != null ? Number(r.points_b) : 0,
         pointOverride: (r.point_override as { pointsA: number; pointsB: number; reason?: string } | null) ?? null,
@@ -1114,10 +1160,8 @@ export async function rebuildHistoricalSnapshotServer(sb: Sb, seasonId: string):
       const storedDetailMode = (r.detail_mode as HistoricalDetailMode | null)
         ?? ((r.derived as { detailMode?: HistoricalDetailMode } | null)?.detailMode ?? null);
       if (!storedDetailMode) continue;
-      const sideA = r.side_a as { status: string; actualRef: string; actualName: string; entryAverage: number; handicap: number; absentScores?: [number, number, number] | null };
-      const sideB = r.side_b as { status: string; actualRef: string; actualName: string; entryAverage: number; handicap: number; absentScores?: [number, number, number] | null };
-      const gsA = (r.game_scores_a as [number, number, number] | null) ?? null;
-      const gsB = (r.game_scores_b as [number, number, number] | null) ?? null;
+      const sideA = r.side_a as StoredHistoricalSide;
+      const sideB = r.side_b as StoredHistoricalSide;
       const override = (r.point_override as { pointsA: number; pointsB: number; reason?: string } | null) ?? null;
 
       // Rebuild-time override validation under the CURRENT point system.
@@ -1139,64 +1183,20 @@ export async function rebuildHistoricalSnapshotServer(sb: Sb, seasonId: string):
       // Recompute the outcome from stored authoritative inputs under the
       // CURRENT season point system. Never trust the persisted `derived`
       // block — stale point-system awards are exactly the bug we're fixing.
-      const compA: HistoricalSideInput = sideA.status === "absent"
-        ? { gameScores: [null, null, null], handicap: sideA.handicap,
-            participation: { status: "absent",
-              absentScores: Array.isArray(sideA.absentScores) ? sideA.absentScores : undefined } }
-        : { gameScores: gsA ?? [null, null, null], handicap: sideA.handicap,
-            participation: { status: sideA.status as "rostered" | "substitute" } };
-      const compB: HistoricalSideInput = sideB.status === "absent"
-        ? { gameScores: [null, null, null], handicap: sideB.handicap,
-            participation: { status: "absent",
-              absentScores: Array.isArray(sideB.absentScores) ? sideB.absentScores : undefined } }
-        : { gameScores: gsB ?? [null, null, null], handicap: sideB.handicap,
-            participation: { status: sideB.status as "rostered" | "substitute" } };
-      const outcome = computeHistoricalMatch({
-        pointSystem: seasonInfo.pointSystem,
-        sideA: compA, sideB: compB,
-        override,
-      });
-
-      const hasA = sideA.status !== "absent" || Array.isArray(sideA.absentScores);
-      const hasB = sideB.status !== "absent" || Array.isArray(sideB.absentScores);
-      const isFull = storedDetailMode === "full_linescore";
-      const rawLA = r.linescore_a;
-      const rawLB = r.linescore_b;
-      const lineA = isFull && Array.isArray(rawLA) && rawLA.length === 3
-        ? (rawLA as HistoricalMatch["linescoreA"]) : null;
-      const lineB = isFull && Array.isArray(rawLB) && rawLB.length === 3
-        ? (rawLB as HistoricalMatch["linescoreB"]) : null;
-      matches.push({
+      matches.push(buildHistoricalMatchFromStored({
         slotId: sid,
         weekNumber: Number(w.week_number),
         lanePair: String(s.lane_pair),
         slot: Number(s.slot),
         detailMode: storedDetailMode,
-        scheduledA, scheduledB,
-        scheduledNameA: nameA, scheduledNameB: nameB,
-        actualA: sideA.actualRef, actualB: sideB.actualRef,
-        actualNameA: sideA.actualName, actualNameB: sideB.actualName,
-        isSubA: sideA.status === "substitute", isSubB: sideB.status === "substitute",
-        absentA: sideA.status === "absent",   absentB: sideB.status === "absent",
-        entryAverageA: sideA.entryAverage,   entryAverageB: sideB.entryAverage,
-        handicapA: sideA.handicap,           handicapB: sideB.handicap,
-        hasGameDataA: hasA, hasGameDataB: hasB,
-        scratchGamesA: hasA && sideA.status !== "absent" ? outcome.a.gameScoresScratch : null,
-        scratchGamesB: hasB && sideB.status !== "absent" ? outcome.b.gameScoresScratch : null,
-        handicapGamesA: outcome.a.gameScoresHandicap,
-        handicapGamesB: outcome.b.gameScoresHandicap,
-        scratchTotalA: outcome.a.scratchTotal, scratchTotalB: outcome.b.scratchTotal,
-        handicapTotalA: outcome.a.handicapTotal, handicapTotalB: outcome.b.handicapTotal,
-        gameAwardsA: outcome.a.gameAwards, gameAwardsB: outcome.b.gameAwards,
-        gamePointsA: outcome.a.gamePoints, gamePointsB: outcome.b.gamePoints,
-        setPointA: outcome.a.setPoint, setPointB: outcome.b.setPoint,
-        totalPointsA: outcome.a.totalPoints, totalPointsB: outcome.b.totalPoints,
-        finalPointsA: outcome.finalPointsA, finalPointsB: outcome.finalPointsB,
-        overrideEnabled: !!outcome.override,
-        winner: outcome.winner,
-        linescoreA: lineA,
-        linescoreB: lineB,
-      });
+        scheduledA, scheduledB, nameA, nameB,
+        sideA, sideB,
+        gameScoresA: (r.game_scores_a as (number | null)[] | null) ?? null,
+        gameScoresB: (r.game_scores_b as (number | null)[] | null) ?? null,
+        linescoreA: r.linescore_a, linescoreB: r.linescore_b,
+        override,
+        pointSystem: seasonInfo.pointSystem,
+      }));
     }
     return {
       weekNumber: Number(w.week_number),

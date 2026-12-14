@@ -8,6 +8,7 @@
  * `snapshot.history`, all of which include unpublished weeks.
  */
 
+import { bowledGameScores, isCompleteSet } from "./historical-partial";
 import {
   getAwardedPoints,
   type BowlerId,
@@ -443,13 +444,14 @@ export function buildHistoricalSeasonContribs(
       const wk = m.weekNumber ?? week.weekNumber;
       if (!m.absentA && m.scratchGamesA) {
         const w = ensureWk(m.actualA);
-        for (const s of m.scratchGamesA) trackHG(w, s, wk);
-        trackHS(w, m.scratchTotalA, wk);
+        for (const s of bowledGameScores(m.scratchGamesA)) trackHG(w, s, wk);
+        // A partial match is not a 3-game set.
+        if (isCompleteSet(m.scratchGamesA)) trackHS(w, m.scratchTotalA, wk);
       }
       if (!m.absentB && m.scratchGamesB) {
         const w = ensureWk(m.actualB);
-        for (const s of m.scratchGamesB) trackHG(w, s, wk);
-        trackHS(w, m.scratchTotalB, wk);
+        for (const s of bowledGameScores(m.scratchGamesB)) trackHG(w, s, wk);
+        if (isCompleteSet(m.scratchGamesB)) trackHS(w, m.scratchTotalB, wk);
       }
     }
   }
@@ -773,7 +775,7 @@ export function buildHistoricalSeasonPerformances(
             });
             hasWeeklyScratchSet.add(ref);
           }
-          if (typeof hdcpTotal === "number") {
+          if (typeof hdcpTotal === "number" && isCompleteSet(scratchGames)) {
             out.push({
               kind: "hdcp-set", identity, score: hdcpTotal, provenance: prov(wk, hdcpTotal),
               occurrenceKey: `${occBase}:set:h`,

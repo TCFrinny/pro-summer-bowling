@@ -242,7 +242,7 @@ function newAdvancedAcc(): AdvancedAcc {
 }
 
 function pushLinescoreGames(
-  games: readonly LinescoreGameLike[] | undefined,
+  games: readonly (LinescoreGameLike | null)[] | undefined,
   acc: AdvancedAcc,
   entryAvg: number | null,
 ): void {
@@ -451,8 +451,9 @@ interface HistoricalMatchLike {
   absentB?: boolean;
   entryAverageA?: number;
   entryAverageB?: number;
-  linescoreA?: LinescoreGameLike[] | null;
-  linescoreB?: LinescoreGameLike[] | null;
+  // A null entry is a game that was not bowled (partial match).
+  linescoreA?: readonly (LinescoreGameLike | null)[] | null;
+  linescoreB?: readonly (LinescoreGameLike | null)[] | null;
 }
 
 interface HistoricalWeekLike {

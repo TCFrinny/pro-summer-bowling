@@ -19,6 +19,10 @@
  * by seasonId and rejected against the current season.
  */
 
+import {
+  PARTIAL_OVERRIDE_REQUIRED_MESSAGE, buildGameScoresSubmission, buildLinescoreSubmission,
+  isPartialMask, resolveGamesBowled, type GamesBowledMask, type NullableGameTriple,
+} from "@/lib/historical-partial";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
@@ -535,6 +539,9 @@ function ResultEntryForm({
   const [absB, setAbsB] = useState<[string, string, string]>(["", "", ""]);
   const [lineA, setLineA] = useState<SideEditorState>(emptySideEditorState());
   const [lineB, setLineB] = useState<SideEditorState>(emptySideEditorState());
+  // v2.0.15: per-game Bowled / Not Bowled (partial match).
+  const [bowledA, setBowledA] = useState<GamesBowledMask>([true, true, true]);
+  const [bowledB, setBowledB] = useState<GamesBowledMask>([true, true, true]);
   const [ovr, setOvr] = useState(false);
   const [ovrA, setOvrA] = useState("");
   const [ovrB, setOvrB] = useState("");
@@ -547,15 +554,25 @@ function ResultEntryForm({
     const r = existing.data?.result;
     if (!r) return;
     setMode(r.detailMode);
-    const A = r.sideA as { status: Status; actualRef: string; absentScores?: [number, number, number] | null };
-    const B = r.sideB as { status: Status; actualRef: string; absentScores?: [number, number, number] | null };
+    const A = r.sideA as { status: Status; actualRef: string; absentScores?: [number, number, number] | null; gamesBowled?: unknown };
+    const B = r.sideB as { status: Status; actualRef: string; absentScores?: [number, number, number] | null; gamesBowled?: unknown };
+    // A saved result without a mask means all three games were bowled.
+    const hydrateMask = (side: { status: Status; gamesBowled?: unknown }, scores: (number | null)[] | null): GamesBowledMask => {
+      if (side.status === "absent") return [true, true, true];
+      const m = resolveGamesBowled(side.gamesBowled);
+      return [m[0] && scores?.[0] != null, m[1] && scores?.[1] != null, m[2] && scores?.[2] != null];
+    };
+    const scoreText = (scores: (number | null)[]): [string, string, string] =>
+      [0, 1, 2].map((i) => (scores[i] == null ? "" : String(scores[i]))) as [string, string, string];
+    if (A.status !== "absent" && r.gameScoresA) setBowledA(hydrateMask(A, r.gameScoresA));
+    if (B.status !== "absent" && r.gameScoresB) setBowledB(hydrateMask(B, r.gameScoresB));
     setStatusA(A.status); setStatusB(B.status);
     if (A.status === "substitute") setSubA(A.actualRef);
     if (B.status === "substitute") setSubB(B.actualRef);
     if (A.status === "absent" && A.absentScores) setAbsA(A.absentScores.map(String) as [string, string, string]);
     if (B.status === "absent" && B.absentScores) setAbsB(B.absentScores.map(String) as [string, string, string]);
-    if (r.gameScoresA && A.status !== "absent") setGA(r.gameScoresA.map(String) as [string, string, string]);
-    if (r.gameScoresB && B.status !== "absent") setGB(r.gameScoresB.map(String) as [string, string, string]);
+    if (r.gameScoresA && A.status !== "absent") setGA(scoreText(r.gameScoresA));
+    if (r.gameScoresB && B.status !== "absent") setGB(scoreText(r.gameScoresB));
     if (r.pointOverride) {
       setOvr(true);
       setOvrA(String(r.pointOverride.pointsA));
@@ -612,35 +629,32 @@ function ResultEntryForm({
       const aA = actualFor(statusA, A0, subA);
       const aB = actualFor(statusB, B0, subB);
 
-      let gameScoresA: [number, number, number] | null = null;
-      let gameScoresB: [number, number, number] | null = null;
+      let gameScoresA: NullableGameTriple | null = null;
+      let gameScoresB: NullableGameTriple | null = null;
       let linescoreA: unknown = null;
       let linescoreB: unknown = null;
+      let gamesBowledA: GamesBowledMask | null = null;
+      let gamesBowledB: GamesBowledMask | null = null;
 
-      if (mode === "full_linescore") {
-        if (statusA !== "absent") {
-          const d = computeSideDerived(lineA, aA.handicap);
-          if (!d.valid) throw new Error(`${aA.name || "Side A"}: complete all three games' marks and running totals.`);
-          gameScoresA = d.games.map((g) => (g as GameLinescore).scratchTotal) as [number, number, number];
-          linescoreA = d.games;
-        }
-        if (statusB !== "absent") {
-          const d = computeSideDerived(lineB, aB.handicap);
-          if (!d.valid) throw new Error(`${aB.name || "Side B"}: complete all three games' marks and running totals.`);
-          gameScoresB = d.games.map((g) => (g as GameLinescore).scratchTotal) as [number, number, number];
-          linescoreB = d.games;
-        }
-      } else {
-        if (statusA !== "absent") {
-          const p = parseScores(gA);
-          if (!p) throw new Error(`${aA.name || "Side A"}: three scratch scores required.`);
-          gameScoresA = p;
-        }
-        if (statusB !== "absent") {
-          const p = parseScores(gB);
-          if (!p) throw new Error(`${aB.name || "Side B"}: three scratch scores required.`);
-          gameScoresB = p;
-        }
+      // Only games marked Bowled are read; anything left in a Not Bowled
+      // game is ignored and never saved.
+      const submit = (name: string, mask: GamesBowledMask, scores: [string, string, string], line: SideEditorState) =>
+        mode === "full_linescore"
+          ? buildLinescoreSubmission(name, line.games, mask)
+          : buildGameScoresSubmission(name, scores, mask);
+      if (statusA !== "absent") {
+        const sub = submit(aA.name || "Side A", bowledA, gA, lineA);
+        if (!sub.ok) throw new Error(sub.error);
+        gameScoresA = sub.gameScores; linescoreA = sub.linescore; gamesBowledA = sub.gamesBowled;
+      }
+      if (statusB !== "absent") {
+        const sub = submit(aB.name || "Side B", bowledB, gB, lineB);
+        if (!sub.ok) throw new Error(sub.error);
+        gameScoresB = sub.gameScores; linescoreB = sub.linescore; gamesBowledB = sub.gamesBowled;
+      }
+      const overrideEntered = ovr && ovrA !== "" && ovrB !== "";
+      if ((gamesBowledA || gamesBowledB) && !overrideEntered) {
+        throw new Error(PARTIAL_OVERRIDE_REQUIRED_MESSAGE);
       }
 
       const absentScoresA = statusA === "absent" ? parseScores(absA) : null;
@@ -660,10 +674,12 @@ function ResultEntryForm({
         sideA: {
           status: statusA, actualRef: aA.ref || slot.bowlerARef, actualName: aA.name || (slot.nameA ?? ""),
           entryAverage: aA.average, handicap: aA.handicap, absentScores: absentScoresA,
+          ...(gamesBowledA ? { gamesBowled: gamesBowledA } : {}),
         },
         sideB: {
           status: statusB, actualRef: aB.ref || slot.bowlerBRef, actualName: aB.name || (slot.nameB ?? ""),
           entryAverage: aB.average, handicap: aB.handicap, absentScores: absentScoresB,
+          ...(gamesBowledB ? { gamesBowled: gamesBowledB } : {}),
         },
         gameScoresA, gameScoresB,
         linescoreA, linescoreB,
@@ -709,16 +725,33 @@ function ResultEntryForm({
 
       {mode === "game_scores" ? (
         <div className="space-y-1">
-          {statusA !== "absent" && <GameScoreRow label={slot.nameA ?? "A"} scores={gA} setScores={setGA} />}
-          {statusB !== "absent" && <GameScoreRow label={slot.nameB ?? "B"} scores={gB} setScores={setGB} />}
+          {statusA !== "absent" && <GameScoreRow label={slot.nameA ?? "A"} scores={gA} setScores={setGA}
+            bowled={bowledA} setBowled={setBowledA} testPrefix="hist-scores-A" />}
+          {statusB !== "absent" && <GameScoreRow label={slot.nameB ?? "B"} scores={gB} setScores={setGB}
+            bowled={bowledB} setBowled={setBowledB} testPrefix="hist-scores-B" />}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           <SideLinescoreEditor label={slot.nameA ?? "A"} handicap={handicapA}
-            disabled={statusA === "absent"} state={lineA} onChange={setLineA} testPrefix="hist-side-A" enablePaste />
+            disabled={statusA === "absent"} state={lineA} onChange={setLineA} testPrefix="hist-side-A" enablePaste
+            gamesBowled={bowledA} onGamesBowledChange={setBowledA} />
           <SideLinescoreEditor label={slot.nameB ?? "B"} handicap={handicapB}
-            disabled={statusB === "absent"} state={lineB} onChange={setLineB} testPrefix="hist-side-B" enablePaste />
+            disabled={statusB === "absent"} state={lineB} onChange={setLineB} testPrefix="hist-side-B" enablePaste
+            gamesBowled={bowledB} onGamesBowledChange={setBowledB} />
         </div>
+      )}
+
+      {(statusA !== "absent" || statusB !== "absent") && (
+        <p className="text-[10px] text-muted-foreground">
+          Untick <b>Bowled</b> on a single game when the bowler missed only that game. This is different from the
+          whole-match <b>Absent</b> status above, which means the bowler missed all three games.
+        </p>
+      )}
+      {((statusA !== "absent" && isPartialMask(bowledA)) || (statusB !== "absent" && isPartialMask(bowledB))) && (
+        <p className="rounded border border-dashed border-primary/50 px-2 py-1 text-[10px] text-primary" data-testid="hist-partial-note">
+          Partial match: a game marked not bowled records no score and counts for no personal stats.
+          Points cannot be worked out automatically — tick Override and enter both bowlers' points before saving.
+        </p>
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-border pt-2">
@@ -795,22 +828,45 @@ function ParticipantRow({
 }
 
 function GameScoreRow({
-  label, scores, setScores,
+  label, scores, setScores, bowled, setBowled, testPrefix,
 }: {
   label: string; scores: [string, string, string]; setScores: (v: [string, string, string]) => void;
+  bowled: GamesBowledMask; setBowled: (v: GamesBowledMask) => void;
+  testPrefix: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center gap-2">
       <span className="w-28 truncate font-medium">{label}</span>
       {[0, 1, 2].map((i) => (
-        <input key={i} type="number" min={0} max={300} placeholder={`G${i + 1}`}
-          value={scores[i]}
-          onChange={(e) => {
-            const next: [string, string, string] = [...scores] as [string, string, string];
-            next[i] = e.target.value;
-            setScores(next);
-          }}
-          className="w-14 rounded border border-border bg-background px-1 text-right" />
+        <span key={i} className="flex items-center gap-1">
+          <input type="number" min={0} max={300}
+            placeholder={bowled[i] ? `G${i + 1}` : "Absent"}
+            disabled={!bowled[i]}
+            value={bowled[i] ? scores[i] : ""}
+            onChange={(e) => {
+              const next: [string, string, string] = [...scores] as [string, string, string];
+              next[i] = e.target.value;
+              setScores(next);
+            }}
+            data-testid={`${testPrefix}-g${i + 1}`}
+            className="w-16 rounded border border-border bg-background px-1 text-right disabled:opacity-60" />
+          <label className="flex items-center gap-0.5 text-[10px] text-muted-foreground">
+            <input type="checkbox" checked={bowled[i]}
+              data-testid={`${testPrefix}-g${i + 1}-bowled`}
+              onChange={(e) => {
+                const nextMask: GamesBowledMask = [bowled[0], bowled[1], bowled[2]];
+                nextMask[i] = e.target.checked;
+                setBowled(nextMask);
+                if (!e.target.checked) {
+                  // Not Bowled: clear the score so it cannot be saved.
+                  const next: [string, string, string] = [...scores] as [string, string, string];
+                  next[i] = "";
+                  setScores(next);
+                }
+              }} />
+            Bowled
+          </label>
+        </span>
       ))}
     </div>
   );

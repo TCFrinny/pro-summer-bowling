@@ -15,6 +15,8 @@
  *        card or as a substitute for someone else). Show scratch stats
  *        and frame linescore when available.
  */
+import { bowledGameScores, formatHistoricalGame, isCompleteSet } from "@/lib/historical-partial";
+import { NotBowledGame } from "@/components/linescore/NotBowledGame";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -186,12 +188,12 @@ function MatchLine({ weekNumber, m, participantRef }: {
   const rolledA = actualSide === "A" && !m.absentA && !!m.scratchGamesA;
   const rolledB = actualSide === "B" && !m.absentB && !!m.scratchGamesB;
   const personal = rolledA
-    ? { scr: m.scratchTotalA, hdcp: m.handicapTotalA, line: m.linescoreA,
+    ? { scr: m.scratchTotalA, hdcp: m.handicapTotalA, line: m.linescoreA, games: m.scratchGamesA,
         oppName: m.actualNameB || m.scheduledNameB,
         subFor: m.isSubA ? m.scheduledNameA : null,
         detailMode: m.detailMode }
     : rolledB
-    ? { scr: m.scratchTotalB, hdcp: m.handicapTotalB, line: m.linescoreB,
+    ? { scr: m.scratchTotalB, hdcp: m.handicapTotalB, line: m.linescoreB, games: m.scratchGamesB,
         oppName: m.actualNameA || m.scheduledNameA,
         subFor: m.isSubB ? m.scheduledNameB : null,
         detailMode: m.detailMode }
@@ -238,7 +240,17 @@ function MatchLine({ weekNumber, m, participantRef }: {
               )}
             </div>
             <div className="flex items-center gap-3 text-xs">
-              <span>scratch {personal.scr} · hdcp {personal.hdcp}</span>
+              {personal.games && !isCompleteSet(personal.games) ? (
+                <span data-testid={`archived-bowler-partial-${m.slotId}`}>
+                  {personal.games.map((g, i) => `G${i + 1} ${formatHistoricalGame(g)}`).join(" · ")}
+                  {" · scratch "}{personal.scr} · hdcp {personal.hdcp}
+                  <span className="ml-1 text-[10px] text-muted-foreground">
+                    ({bowledGameScores(personal.games).length} of 3 games bowled)
+                  </span>
+                </span>
+              ) : (
+                <span>scratch {personal.scr} · hdcp {personal.hdcp}</span>
+              )}
               {pointsForSelf !== null && !personal.subFor && (
                 <span className="font-display text-sm text-gold">{pointsForSelf}</span>
               )}
@@ -253,7 +265,9 @@ function MatchLine({ weekNumber, m, participantRef }: {
               </button>
               {open && (
                 <div className="mt-2 grid gap-2">
-                  {personal.line.map((g, i) => <GameLinescore key={i} game={g} index={i} />)}
+                  {personal.line.map((g, i) => g
+                    ? <GameLinescore key={i} game={g} index={i} />
+                    : <NotBowledGame key={i} index={i} />)}
                 </div>
               )}
             </div>

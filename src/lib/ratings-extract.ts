@@ -176,18 +176,24 @@ function pushHistoricalSide(
   const opponentRef = (oppAbsent || !oppHas)
     ? null
     : ((side === "A" ? m.actualB : m.actualA) || null);
+  const oppGames = side === "A" ? m.scratchGamesB : m.scratchGamesA;
   const entryAverage = side === "A" ? m.entryAverageA : m.entryAverageB;
   for (let i = 0; i < 3; i++) {
-    if (games[i] == null) continue;
+    // v2.0.15: only games physically bowled produce a rating row, and an
+    // opponent who did not bowl this game is not an opponent for it.
+    const score = games[i];
+    if (score == null) continue;
+    const line = ls ? ls[i] : null;
+    const oppBowled = opponentRef !== null && (!oppGames || oppGames[i] != null);
     rows.push({
       seasonId: _snap.seasonId,
       weekNumber: m.weekNumber,
       lanePair: m.lanePair,
       personRef,
-      opponentRef,
-      scratchScore: games[i],
+      opponentRef: oppBowled ? opponentRef : null,
+      scratchScore: score,
       entryAverage: entryAverage || null,
-      frame: ls ? frameStatsFromLinescore(ls[i]) : null,
+      frame: line ? frameStatsFromLinescore(line) : null,
     });
   }
 }

@@ -10,8 +10,15 @@
  * public_snapshots) is completely untouched.
  */
 
-import type { HistoricalDetailMode, HistoricalPointSystem } from "./historical-scoring";
+import {
+  computeHistoricalMatch,
+  type HistoricalDetailMode, type HistoricalPointSystem, type HistoricalSideInput,
+} from "./historical-scoring";
 import { stdev, type GameLinescore } from "./duckpin";
+import {
+  bowledGameScores, isCompleteSet, isPartialMask, maskGameScores, maskLinescore, resolveGamesBowled,
+  type GamesBowledMask, type NullableGameTriple, type NullableLinescoreTriple,
+} from "./historical-partial";
 
 export interface HistoricalParticipantMeta {
   ref: string;                  // participant_ref (rostered_bowlers.id / substitutes.id / etc)
@@ -52,10 +59,16 @@ export interface HistoricalMatch {
   handicapA: number; handicapB: number;
   hasGameDataA: boolean;
   hasGameDataB: boolean;
-  scratchGamesA: [number, number, number] | null;
-  scratchGamesB: [number, number, number] | null;
-  handicapGamesA: [number, number, number];
-  handicapGamesB: [number, number, number];
+  /** v2.0.15: a `null` ENTRY is a game that was not bowled (partial
+   *  match) — never a fabricated 0. Totals sum only the games bowled. */
+  scratchGamesA: NullableGameTriple | null;
+  scratchGamesB: NullableGameTriple | null;
+  handicapGamesA: NullableGameTriple;
+  handicapGamesB: NullableGameTriple;
+  /** Present ONLY for a partial side. Missing = all three games bowled
+   *  (every snapshot built before v2.0.15). */
+  gamesBowledA?: GamesBowledMask;
+  gamesBowledB?: GamesBowledMask;
   scratchTotalA: number; scratchTotalB: number;
   handicapTotalA: number; handicapTotalB: number;
   gameAwardsA: [number, number, number];
@@ -69,8 +82,8 @@ export interface HistoricalMatch {
   /** Frame-level linescore for FULL_LINESCORE rows only. `null` for
    *  GAME_SCORES / SUMMARY_ONLY — readers must render "frame linescore
    *  unavailable" instead of fabricating frames. */
-  linescoreA: [GameLinescore, GameLinescore, GameLinescore] | null;
-  linescoreB: [GameLinescore, GameLinescore, GameLinescore] | null;
+  linescoreA: NullableLinescoreTriple | null;
+  linescoreB: NullableLinescoreTriple | null;
 }
 
 export interface HistoricalWeekSummary {
@@ -222,9 +235,139 @@ export function normalizeHistoricalMatchIdentity(m: HistoricalMatch): Historical
   };
   const A = side(m.scheduledA, m.actualA, m.isSubA, m.absentA);
   const B = side(m.scheduledB, m.actualB, m.isSubB, m.absentB);
-  if (A.actual === m.actualA && A.isSub === m.isSubA
-      && B.actual === m.actualB && B.isSub === m.isSubB) return m;
-  return { ...m, actualA: A.actual, isSubA: A.isSub, actualB: B.actual, isSubB: B.isSub };
+  const base = (A.actual === m.actualA && A.isSub === m.isSubA
+      && B.actual === m.actualB && B.isSub === m.isSubB)
+    ? m
+    : { ...m, actualA: A.actual, isSubA: A.isSub, actualB: B.actual, isSubB: B.isSub };
+  return enforceGamesBowled(base);
+}
+
+// -----------------------------------------------------------------------
+// v2.0.15 — partial-match read-time safeguard. When a side carries a
+// `gamesBowled` mask, a game marked not bowled must hold no score, no
+// handicap score and no frame linescore, and totals must sum only the games
+// bowled. Snapshots built by the server already satisfy this; the guard
+// stops a stale value from ever becoming a personal stat. Returns the same
+// object when nothing needs correcting (always, for legacy matches).
+// -----------------------------------------------------------------------
+function enforceGamesBowled(m: HistoricalMatch): HistoricalMatch {
+  let out = m;
+  for (const s of ["A", "B"] as const) {
+    const mask = s === "A" ? m.gamesBowledA : m.gamesBowledB;
+    if (!isPartialMask(mask) || !mask) continue;
+    const scratch = s === "A" ? m.scratchGamesA : m.scratchGamesB;
+    const hcp = s === "A" ? m.handicapGamesA : m.handicapGamesB;
+    const line = s === "A" ? m.linescoreA : m.linescoreB;
+    let dirty = false;
+    for (let i = 0; i < 3; i++) {
+      if (mask[i]) continue;
+      if ((scratch && scratch[i] != null) || (hcp && hcp[i] != null) || (line && line[i] != null)) dirty = true;
+    }
+    if (!dirty) continue;
+    const keep = <T,>(arr: readonly (T | null)[], i: number): T | null => (mask[i] ? (arr[i] ?? null) : null);
+    const nScratch: NullableGameTriple | null = scratch
+      ? [keep(scratch, 0), keep(scratch, 1), keep(scratch, 2)] : null;
+    const nHcp: NullableGameTriple = [keep(hcp, 0), keep(hcp, 1), keep(hcp, 2)];
+    const nLine: NullableLinescoreTriple | null = line
+      ? [keep(line, 0), keep(line, 1), keep(line, 2)] : null;
+    const sum = (t: readonly (number | null)[] | null) => bowledGameScores(t).reduce((a, b) => a + b, 0);
+    out = s === "A"
+      ? { ...out, scratchGamesA: nScratch, handicapGamesA: nHcp, linescoreA: nLine,
+          scratchTotalA: sum(nScratch), handicapTotalA: sum(nHcp) }
+      : { ...out, scratchGamesB: nScratch, handicapGamesB: nHcp, linescoreB: nLine,
+          scratchTotalB: sum(nScratch), handicapTotalB: sum(nHcp) };
+  }
+  return out;
+}
+
+// -----------------------------------------------------------------------
+// Stored result row → snapshot match. Pure; the ONLY place a saved
+// historical result becomes a HistoricalMatch (used by the server rebuild).
+// -----------------------------------------------------------------------
+
+/** Frozen `side_a` / `side_b` payload of a saved historical result. */
+export interface StoredHistoricalSide {
+  status: string;
+  actualRef: string;
+  actualName: string;
+  entryAverage: number;
+  handicap: number;
+  absentScores?: [number, number, number] | null;
+  /** v2.0.15, partial sides only. Missing = all three games bowled. */
+  gamesBowled?: unknown;
+}
+
+export function buildHistoricalMatchFromStored(input: {
+  slotId: string; weekNumber: number; lanePair: string; slot: number;
+  detailMode: HistoricalDetailMode;
+  scheduledA: string; scheduledB: string;
+  nameA: string; nameB: string;
+  sideA: StoredHistoricalSide; sideB: StoredHistoricalSide;
+  gameScoresA: readonly (number | null)[] | null;
+  gameScoresB: readonly (number | null)[] | null;
+  linescoreA: unknown; linescoreB: unknown;
+  override: { pointsA: number; pointsB: number; reason?: string } | null;
+  pointSystem: HistoricalPointSystem;
+}): HistoricalMatch {
+  const isFull = input.detailMode === "full_linescore";
+  const prep = (side: StoredHistoricalSide, rawScores: readonly (number | null)[] | null, rawLine: unknown) => {
+    const absent = side.status === "absent";
+    // A row without a mask means all three games were bowled. A game the
+    // mask marks not bowled is null whatever the stored array still holds.
+    const mask = resolveGamesBowled(absent ? null : side.gamesBowled);
+    const scores = rawScores ? maskGameScores(rawScores, mask) : null;
+    const bowled: GamesBowledMask = scores
+      ? [scores[0] !== null, scores[1] !== null, scores[2] !== null] : mask;
+    const partial = !absent && !!scores && bowled.some(Boolean) && !bowled.every(Boolean);
+    const comp: HistoricalSideInput = absent
+      ? { gameScores: [null, null, null], handicap: side.handicap,
+          participation: { status: "absent",
+            absentScores: Array.isArray(side.absentScores) ? side.absentScores : undefined } }
+      : { gameScores: scores ?? [null, null, null], handicap: side.handicap,
+          participation: { status: side.status as "rostered" | "substitute" } };
+    const has = !absent || Array.isArray(side.absentScores);
+    const line = isFull && Array.isArray(rawLine) && rawLine.length === 3
+      ? maskLinescore(rawLine as (GameLinescore | null)[], bowled) : null;
+    return { absent, comp, has, line, partial, bowled };
+  };
+  const A = prep(input.sideA, input.gameScoresA, input.linescoreA);
+  const B = prep(input.sideB, input.gameScoresB, input.linescoreB);
+  const outcome = computeHistoricalMatch({
+    pointSystem: input.pointSystem, sideA: A.comp, sideB: B.comp, override: input.override,
+  });
+  return {
+    slotId: input.slotId,
+    weekNumber: input.weekNumber,
+    lanePair: input.lanePair,
+    slot: input.slot,
+    detailMode: input.detailMode,
+    scheduledA: input.scheduledA, scheduledB: input.scheduledB,
+    scheduledNameA: input.nameA, scheduledNameB: input.nameB,
+    actualA: input.sideA.actualRef, actualB: input.sideB.actualRef,
+    actualNameA: input.sideA.actualName, actualNameB: input.sideB.actualName,
+    isSubA: input.sideA.status === "substitute", isSubB: input.sideB.status === "substitute",
+    absentA: A.absent, absentB: B.absent,
+    entryAverageA: input.sideA.entryAverage, entryAverageB: input.sideB.entryAverage,
+    handicapA: input.sideA.handicap, handicapB: input.sideB.handicap,
+    hasGameDataA: A.has, hasGameDataB: B.has,
+    scratchGamesA: A.has && !A.absent ? outcome.a.gameScoresScratch : null,
+    scratchGamesB: B.has && !B.absent ? outcome.b.gameScoresScratch : null,
+    handicapGamesA: outcome.a.gameScoresHandicap,
+    handicapGamesB: outcome.b.gameScoresHandicap,
+    ...(A.partial ? { gamesBowledA: A.bowled } : {}),
+    ...(B.partial ? { gamesBowledB: B.bowled } : {}),
+    scratchTotalA: outcome.a.scratchTotal, scratchTotalB: outcome.b.scratchTotal,
+    handicapTotalA: outcome.a.handicapTotal, handicapTotalB: outcome.b.handicapTotal,
+    gameAwardsA: outcome.a.gameAwards, gameAwardsB: outcome.b.gameAwards,
+    gamePointsA: outcome.a.gamePoints, gamePointsB: outcome.b.gamePoints,
+    setPointA: outcome.a.setPoint, setPointB: outcome.b.setPoint,
+    totalPointsA: outcome.a.totalPoints, totalPointsB: outcome.b.totalPoints,
+    finalPointsA: outcome.finalPointsA, finalPointsB: outcome.finalPointsB,
+    overrideEnabled: !!outcome.override,
+    winner: outcome.winner,
+    linescoreA: A.line,
+    linescoreB: B.line,
+  };
 }
 
 // -----------------------------------------------------------------------
@@ -273,7 +416,9 @@ function newPersonal(ref: string, role: "rostered" | "substitute"): PersonalAcc 
   };
 }
 
-function addLinescoreToPersonal(acc: PersonalAcc, line: readonly GameLinescore[]) {
+function addLinescoreToPersonal(acc: PersonalAcc, raw: readonly (GameLinescore | null)[]) {
+  // A game that was not bowled has no linescore and contributes no frames.
+  const line = raw.filter((g): g is GameLinescore => g != null);
   for (const g of line) {
     acc.advGames += 1;
     acc.advFrames += 10;
@@ -322,11 +467,13 @@ function finalizeAdvanced(a: PersonalAcc): HistoricalAdvancedTotals | null {
 }
 
 function creditPersonalScratch(
-  acc: PersonalAcc, scratchGames: [number, number, number],
+  acc: PersonalAcc, scratchGames: NullableGameTriple,
   scratchTotal: number, entryAverage: number,
 ) {
+  const bowled = bowledGameScores(scratchGames);
+  if (bowled.length === 0) return;
   acc.matches += 1;
-  for (const s of scratchGames) {
+  for (const s of bowled) {
     acc.games += 1;
     acc.pinfall += s;
     acc.gameScores.push(s);
@@ -336,6 +483,8 @@ function creditPersonalScratch(
     acc.poaGames += 1;
     if (acc.poaBestGame === null || poa > acc.poaBestGame) acc.poaBestGame = poa;
   }
+  // A partial match is not a 3-game set: no High Set, no set POA.
+  if (!isCompleteSet(scratchGames)) return;
   if (acc.highSet === null || scratchTotal > acc.highSet) acc.highSet = scratchTotal;
   const setPOA = scratchTotal - 3 * entryAverage;
   if (acc.poaBestSet === null || setPOA > acc.poaBestSet) acc.poaBestSet = setPOA;
@@ -479,25 +628,33 @@ export function buildHistoricalStandings(input: {
       // Personal scratch on standings ONLY when scheduled bowler is also
       // the actual bowler (self on own card). Substitute performance and
       // absent scores never become standings-side personal stats.
-      if (!m.absentA && !m.isSubA && m.scratchGamesA) {
-        sa.personalGames += 3;
-        sa.personalPinfall += m.scratchTotalA;
-        const hg = Math.max(...m.scratchGamesA);
+      const bowledA = bowledGameScores(m.scratchGamesA);
+      if (!m.absentA && !m.isSubA && m.scratchGamesA && bowledA.length > 0) {
+        sa.personalGames += bowledA.length;
+        sa.personalPinfall += bowledA.reduce((t, g) => t + g, 0);
+        const hg = Math.max(...bowledA);
         sa.personalHighGame = sa.personalHighGame === null ? hg : Math.max(sa.personalHighGame, hg);
-        sa.personalHighSet = sa.personalHighSet === null ? m.scratchTotalA : Math.max(sa.personalHighSet, m.scratchTotalA);
-        sa.gameScores.push(...m.scratchGamesA);
+        // High Set needs a complete 3-game set — never a partial subtotal.
+        if (isCompleteSet(m.scratchGamesA)) {
+          sa.personalHighSet = sa.personalHighSet === null ? m.scratchTotalA : Math.max(sa.personalHighSet, m.scratchTotalA);
+        }
+        sa.gameScores.push(...bowledA);
         if (m.linescoreA) {
           if (!sa.adv) sa.adv = newPersonal(sa.ref, "rostered");
           addLinescoreToPersonal(sa.adv, m.linescoreA);
         }
       }
-      if (!m.absentB && !m.isSubB && m.scratchGamesB) {
-        sb.personalGames += 3;
-        sb.personalPinfall += m.scratchTotalB;
-        const hg = Math.max(...m.scratchGamesB);
+      const bowledB = bowledGameScores(m.scratchGamesB);
+      if (!m.absentB && !m.isSubB && m.scratchGamesB && bowledB.length > 0) {
+        sb.personalGames += bowledB.length;
+        sb.personalPinfall += bowledB.reduce((t, g) => t + g, 0);
+        const hg = Math.max(...bowledB);
         sb.personalHighGame = sb.personalHighGame === null ? hg : Math.max(sb.personalHighGame, hg);
-        sb.personalHighSet = sb.personalHighSet === null ? m.scratchTotalB : Math.max(sb.personalHighSet, m.scratchTotalB);
-        sb.gameScores.push(...m.scratchGamesB);
+        // High Set needs a complete 3-game set — never a partial subtotal.
+        if (isCompleteSet(m.scratchGamesB)) {
+          sb.personalHighSet = sb.personalHighSet === null ? m.scratchTotalB : Math.max(sb.personalHighSet, m.scratchTotalB);
+        }
+        sb.gameScores.push(...bowledB);
         if (m.linescoreB) {
           if (!sb.adv) sb.adv = newPersonal(sb.ref, "rostered");
           addLinescoreToPersonal(sb.adv, m.linescoreB);

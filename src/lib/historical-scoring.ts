@@ -27,8 +27,11 @@ export interface HistoricalSideInput {
 }
 
 export interface HistoricalPointsResult {
-  gameScoresScratch: [number, number, number];
-  gameScoresHandicap: [number, number, number];
+  /** A `null` entry is a game that was NOT BOWLED (v2.0.15 partial match).
+   *  It is never a fabricated 0. Fully bowled sides hold three numbers. */
+  gameScoresScratch: [number | null, number | null, number | null];
+  gameScoresHandicap: [number | null, number | null, number | null];
+  /** Sum of the games actually bowled. */
   scratchTotal: number;
   handicapTotal: number;
   /** gameAwards[i] is the fraction of the "per-game" award this side won:
@@ -57,22 +60,33 @@ function awardsFor(sys: HistoricalPointSystem) {
     : { win: 1, tie: 0.5, setWin: 1, setTie: 0.5 };
 }
 
-function hasScores(side: HistoricalSideInput): boolean {
-  if (side.participation.status !== "absent") {
-    return side.gameScores.every((g) => typeof g === "number");
+type Triple = [number | null, number | null, number | null];
+
+/** Real scores per game; `null` = no score for that game. Absent-with-
+ *  scores supplies all three; absent-without supplies none. */
+function sideScores(side: HistoricalSideInput): Triple {
+  if (side.participation.status === "absent") {
+    const abs = side.participation.absentScores;
+    return abs ? [abs[0], abs[1], abs[2]] : [null, null, null];
   }
-  return !!side.participation.absentScores;
+  const n = (v: number | null): number | null => (typeof v === "number" ? v : null);
+  return [n(side.gameScores[0]), n(side.gameScores[1]), n(side.gameScores[2])];
 }
 
-function normalizeScores(side: HistoricalSideInput): [number, number, number] {
-  if (side.participation.status === "absent") {
-    return side.participation.absentScores ?? [0, 0, 0];
-  }
-  return [
-    side.gameScores[0] ?? 0,
-    side.gameScores[1] ?? 0,
-    side.gameScores[2] ?? 0,
-  ];
+function sideResult(scores: Triple, handicap: number) {
+  const has = scores.some((s) => s !== null);
+  const complete = scores.every((s) => s !== null);
+  // A side with no scores at all keeps the legacy all-zero shape.
+  const scratch: Triple = has ? scores : [0, 0, 0];
+  const hcp: Triple = has
+    ? [
+        scores[0] === null ? null : scores[0] + handicap,
+        scores[1] === null ? null : scores[1] + handicap,
+        scores[2] === null ? null : scores[2] + handicap,
+      ]
+    : [0, 0, 0];
+  const sum = (t: Triple) => t.reduce<number>((acc, v) => acc + (v ?? 0), 0);
+  return { has, complete, scratch, hcp, scratchTotal: has ? sum(scores) : 0, handicapTotal: has ? sum(hcp) : 0 };
 }
 
 export function computeHistoricalMatch(input: {
@@ -82,34 +96,30 @@ export function computeHistoricalMatch(input: {
   override?: { pointsA: number; pointsB: number; reason?: string } | null;
 }): HistoricalMatchOutcome {
   const aw = awardsFor(input.pointSystem);
-  const hasA = hasScores(input.sideA);
-  const hasB = hasScores(input.sideB);
-
-  const rawA = normalizeScores(input.sideA);
-  const rawB = normalizeScores(input.sideB);
-  const hcpA: [number, number, number] = hasA
-    ? [rawA[0] + input.sideA.handicap, rawA[1] + input.sideA.handicap, rawA[2] + input.sideA.handicap]
-    : [0, 0, 0];
-  const hcpB: [number, number, number] = hasB
-    ? [rawB[0] + input.sideB.handicap, rawB[1] + input.sideB.handicap, rawB[2] + input.sideB.handicap]
-    : [0, 0, 0];
+  const A = sideResult(sideScores(input.sideA), input.sideA.handicap);
+  const B = sideResult(sideScores(input.sideB), input.sideB.handicap);
 
   const gaA: [number, number, number] = [0, 0, 0];
   const gaB: [number, number, number] = [0, 0, 0];
   let gpA = 0, gpB = 0;
   let setA = 0, setB = 0;
 
-  if (hasA && hasB) {
+  if (A.has && B.has) {
+    // A game is awarded only when BOTH sides have a real score for it —
+    // never against a fabricated zero for a game that was not bowled.
     for (let i = 0; i < 3; i++) {
-      if (hcpA[i] > hcpB[i]) { gaA[i] = aw.win; gpA += aw.win; }
-      else if (hcpB[i] > hcpA[i]) { gaB[i] = aw.win; gpB += aw.win; }
+      const ha = A.hcp[i], hb = B.hcp[i];
+      if (ha === null || hb === null) continue;
+      if (ha > hb) { gaA[i] = aw.win; gpA += aw.win; }
+      else if (hb > ha) { gaB[i] = aw.win; gpB += aw.win; }
       else { gaA[i] = aw.tie; gaB[i] = aw.tie; gpA += aw.tie; gpB += aw.tie; }
     }
-    const totA = hcpA[0] + hcpA[1] + hcpA[2];
-    const totB = hcpB[0] + hcpB[1] + hcpB[2];
-    if (totA > totB) { setA = aw.setWin; setB = 0; }
-    else if (totB > totA) { setA = 0; setB = aw.setWin; }
-    else { setA = aw.setTie; setB = aw.setTie; }
+    // The set point needs a complete 3-game set on both sides.
+    if (A.complete && B.complete) {
+      if (A.handicapTotal > B.handicapTotal) { setA = aw.setWin; setB = 0; }
+      else if (B.handicapTotal > A.handicapTotal) { setA = 0; setB = aw.setWin; }
+      else { setA = aw.setTie; setB = aw.setTie; }
+    }
   }
 
   const totalA = gpA + setA;
@@ -124,20 +134,20 @@ export function computeHistoricalMatch(input: {
     finalA > finalB ? "A" : finalB > finalA ? "B" : "T";
 
   const a: HistoricalPointsResult = {
-    gameScoresScratch: hasA ? rawA : [0, 0, 0],
-    gameScoresHandicap: hcpA,
-    scratchTotal: hasA ? rawA[0] + rawA[1] + rawA[2] : 0,
-    handicapTotal: hasA ? hcpA[0] + hcpA[1] + hcpA[2] : 0,
+    gameScoresScratch: A.scratch,
+    gameScoresHandicap: A.hcp,
+    scratchTotal: A.scratchTotal,
+    handicapTotal: A.handicapTotal,
     gameAwards: gaA,
     gamePoints: gpA,
     setPoint: setA,
     totalPoints: totalA,
   };
   const b: HistoricalPointsResult = {
-    gameScoresScratch: hasB ? rawB : [0, 0, 0],
-    gameScoresHandicap: hcpB,
-    scratchTotal: hasB ? rawB[0] + rawB[1] + rawB[2] : 0,
-    handicapTotal: hasB ? hcpB[0] + hcpB[1] + hcpB[2] : 0,
+    gameScoresScratch: B.scratch,
+    gameScoresHandicap: B.hcp,
+    scratchTotal: B.scratchTotal,
+    handicapTotal: B.handicapTotal,
     gameAwards: gaB,
     gamePoints: gpB,
     setPoint: setB,
@@ -183,7 +193,7 @@ export interface DetailModeAggregate {
 export function aggregateAcrossModes(input: {
   perMatch: Array<{
     mode: HistoricalDetailMode;
-    scratchGames?: [number, number, number]; // only when supportsPerGameScores
+    scratchGames?: [number | null, number | null, number | null]; // only when supportsPerGameScores; null = not bowled
   }>;
   summary?: {
     games?: number | null;
@@ -201,13 +211,15 @@ export function aggregateAcrossModes(input: {
   for (const m of input.perMatch) {
     if (m.mode === "full_linescore") advanced = true;
     if (supportsPerGameScores(m.mode) && m.scratchGames) {
-      const g1 = m.scratchGames[0], g2 = m.scratchGames[1], g3 = m.scratchGames[2];
-      const set = g1 + g2 + g3;
-      games = (games ?? 0) + 3;
+      // Only games actually bowled count; a 2-game subtotal is not a set.
+      const bowled = m.scratchGames.filter((g): g is number => typeof g === "number");
+      if (bowled.length === 0) continue;
+      const set = bowled.reduce((acc, g) => acc + g, 0);
+      games = (games ?? 0) + bowled.length;
       pinfall = (pinfall ?? 0) + set;
-      const maxGame = Math.max(g1, g2, g3);
+      const maxGame = Math.max(...bowled);
       highGame = highGame === null ? maxGame : Math.max(highGame, maxGame);
-      highSet = highSet === null ? set : Math.max(highSet, set);
+      if (bowled.length === 3) highSet = highSet === null ? set : Math.max(highSet, set);
     }
   }
 

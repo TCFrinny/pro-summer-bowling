@@ -427,8 +427,10 @@ interface HistoricalMatchLike {
   absentB?: boolean;
   hasGameDataA?: boolean;
   hasGameDataB?: boolean;
-  handicapGamesA: [number, number, number];
-  handicapGamesB: [number, number, number];
+  // A null entry is a game that was not bowled (partial match): it is
+  // neither a win nor a loss, and the match is not a completed set.
+  handicapGamesA: readonly (number | null)[];
+  handicapGamesB: readonly (number | null)[];
 }
 interface HistoricalWeekLike { published?: boolean; matches?: HistoricalMatchLike[] }
 interface HistoricalStandingLike {
