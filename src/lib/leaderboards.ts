@@ -15,6 +15,8 @@
  *
  * ELIGIBILITY
  *   - Scratch Average / Career POA require >= 9 personal games.
+ *   - Career Consistency requires >= 9 games with a KNOWN individual
+ *     scratch score (summary-only seasons carry no distribution).
  *   - Frame-rate categories require >= 90 full-linescore frames.
  *   - Clutch % requires >= 20 clutch opportunities.
  *   - Ratings use the existing rating-quality rules the caller applies
@@ -32,6 +34,71 @@
 
 import { computeCareerRatings, type CareerSeasonContribution } from "./ratings";
 import { HIGH_GAME_MILESTONE, HIGH_SET_MILESTONE } from "./leaderboard-milestone";
+
+// ---------------------------------------------------------------------------
+// Career Consistency — pooled score moments
+// ---------------------------------------------------------------------------
+
+/**
+ * Sufficient statistics for the standard deviation of a set of individual
+ * scratch game scores: how many, their sum and their sum of squares.
+ * Moments from different seasons ADD, so the career value is exactly the
+ * standard deviation of every game pooled together — never an average of
+ * per-season standard deviations.
+ *
+ * Only games with a real, physically bowled score enter the moments. A
+ * summary-only season knows a bowler's totals but not the individual
+ * games, so it contributes no moments at all.
+ */
+export interface ScoreMoments {
+  n: number;
+  sum: number;
+  sumSq: number;
+}
+
+export function emptyScoreMoments(): ScoreMoments {
+  return { n: 0, sum: 0, sumSq: 0 };
+}
+
+/** Fold individual scratch game scores into `into` (mutates and returns it). */
+export function addScoresToMoments(
+  into: ScoreMoments,
+  scores: readonly (number | null | undefined)[],
+): ScoreMoments {
+  for (const s of scores) {
+    if (typeof s !== "number" || !Number.isFinite(s)) continue;
+    into.n += 1;
+    into.sum += s;
+    into.sumSq += s * s;
+  }
+  return into;
+}
+
+/** Pool `from` into `into` (mutates and returns it). */
+export function mergeScoreMoments(
+  into: ScoreMoments,
+  from: ScoreMoments | null | undefined,
+): ScoreMoments {
+  if (!from || !(from.n > 0)) return into;
+  into.n += from.n;
+  into.sum += from.sum;
+  into.sumSq += from.sumSq;
+  return into;
+}
+
+/**
+ * POPULATION standard deviation (divide by n) — the same convention as the
+ * site's `stdev` helper in `duckpin.ts`, including "fewer than two games
+ * is 0". Scores are whole numbers, so `n·Σx² − (Σx)²` is exact and the
+ * result is rounded to 6 decimals only to keep equal careers exactly equal
+ * for ranking. Returns null when there are no games.
+ */
+export function stdevFromMoments(m: ScoreMoments | null | undefined): number | null {
+  if (!m || !(m.n > 0)) return null;
+  if (m.n < 2) return 0;
+  const variance = Math.max(0, (m.n * m.sumSq - m.sum * m.sum) / (m.n * m.n));
+  return Number(Math.sqrt(variance).toFixed(6));
+}
 
 // ---------------------------------------------------------------------------
 // Identity + input contribution shape
@@ -145,6 +212,10 @@ export interface SeasonContribution {
   highSetProvenance?: HighScoreProvenance | null;
   poaSum: number | null;    // sum(gameScore - entryAvg) across ALL personal games
   poaGames: number | null;  // sample for POA
+  /** Moments of this season's individual scratch game scores physically
+   *  bowled by this identity. Absent / null when the season has no
+   *  game-level data (summary-only). */
+  scoreMoments?: ScoreMoments | null;
 
   // Frame stats — FULL_LINESCORE ONLY
   strikes: number | null;
@@ -186,6 +257,10 @@ export interface AllTimeRow {
   poaSum: number;
   poaGames: number;
   careerPOA: number | null;
+  /** Games whose individual scratch score is known (the σ sample). */
+  consistencyGames: number;
+  /** Population σ of every such game pooled across the career. */
+  consistency: number | null;
 
   strikes: number;
   spares: number;
@@ -227,6 +302,7 @@ export function aggregateSeasonContributions(
     highGameProv: HighScoreProvenance | null;
     highSetProv: HighScoreProvenance | null;
     poaSum: number; poaGames: number;
+    moments: ScoreMoments;
     strikes: number; spares: number; opens: number;
     framesRolled: number; openPinsLeft: number;
     clutchMarks: number; clutchOpportunities: number;
@@ -250,6 +326,7 @@ export function aggregateSeasonContributions(
         highGame: null, highSet: null,
         highGameProv: null, highSetProv: null,
         poaSum: 0, poaGames: 0,
+        moments: emptyScoreMoments(),
         strikes: 0, spares: 0, opens: 0,
         framesRolled: 0, openPinsLeft: 0,
         clutchMarks: 0, clutchOpportunities: 0,
@@ -283,6 +360,7 @@ export function aggregateSeasonContributions(
     if (c.poaSum != null && c.poaGames != null) {
       a.poaSum += c.poaSum; a.poaGames += c.poaGames;
     }
+    mergeScoreMoments(a.moments, c.scoreMoments);
     a.strikes = addN(a.strikes, c.strikes);
     a.spares = addN(a.spares, c.spares);
     a.opens = addN(a.opens, c.opens);
@@ -332,6 +410,8 @@ export function aggregateSeasonContributions(
       poaSum: a.poaSum,
       poaGames: a.poaGames,
       careerPOA: a.poaGames > 0 ? Number((a.poaSum / a.poaGames).toFixed(3)) : null,
+      consistencyGames: a.moments.n,
+      consistency: stdevFromMoments(a.moments),
       strikes: a.strikes,
       spares: a.spares,
       opens: a.opens,
@@ -364,6 +444,7 @@ export type LeaderboardGroup = "records" | "scoring" | "frame" | "ratings";
 export type LeaderboardCategoryId =
   | "championships" | "gameWins" | "setWins" | "overallWins"
   | "games" | "scratchPinfall" | "scratchAverage" | "highGame" | "highSet" | "careerPOA"
+  | "careerConsistency"
   | "strikes" | "spares" | "marks" | "markPct" | "spareConversionPct"
   | "openPct" | "pinsLostPerGame" | "clutchPct"
   | "offense" | "defense" | "twoWay";
@@ -394,10 +475,14 @@ export interface CategoryDef {
   milestoneThreshold?: number;
   /** Optional provenance extractor used ONLY for High Game / High Set. */
   provenanceOf?: (r: AllTimeRow) => HighScoreProvenance | null | undefined;
+  /** Optional one-line explanation shown under the table. */
+  footnote?: string;
 }
 
 const int = (v: number) => v.toLocaleString();
 const dec1 = (v: number) => v.toFixed(1);
+// Same precision as every "Consistency (σ)" stat card on the site.
+const dec2 = (v: number) => v.toFixed(2);
 const dec3 = (v: number) => v.toFixed(3);
 const pct = (v: number) => `${v.toFixed(1)}%`;
 const poaFmt = (v: number) => {
@@ -408,6 +493,8 @@ const poaFmt = (v: number) => {
 };
 
 const MIN_GAMES_AVG_POA = 9;
+/** Career Consistency: same sample floor as Scratch Average / Career POA. */
+export const MIN_GAMES_CONSISTENCY = MIN_GAMES_AVG_POA;
 const MIN_FRAMES_RATES = 90;
 const MIN_CLUTCH_OPP = 20;
 const MIN_RATING_GAMES = 9;
@@ -509,6 +596,18 @@ export const LEADERBOARD_CATEGORIES: CategoryDef[] = [
     sample: (r) => r.poaGames,
     eligible: (r) => r.poaGames >= MIN_GAMES_AVG_POA && r.careerPOA != null,
     format: poaFmt, formatSample: int,
+  },
+  {
+    id: "careerConsistency", group: "scoring", label: "Career Consistency",
+    primaryLabel: "σ", secondaryLabel: "Games",
+    direction: "asc",
+    primary: (r) => (r.consistencyGames >= MIN_GAMES_CONSISTENCY ? r.consistency : null),
+    sample: (r) => r.consistencyGames,
+    eligible: (r) => r.consistencyGames >= MIN_GAMES_CONSISTENCY && r.consistency != null,
+    format: dec2, formatSample: int,
+    footnote:
+      "Career Consistency = standard deviation of individual scratch game scores; lower is better. " +
+      `Minimum ${MIN_GAMES_CONSISTENCY} games. Seasons recorded as totals only are not included.`,
   },
   // ----- Frame stats
   {

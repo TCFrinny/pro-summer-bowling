@@ -37,9 +37,13 @@ import {
 } from "./historical-snapshot";
 import {
   LeaderboardIdentityKind,
+  addScoresToMoments,
+  emptyScoreMoments,
+  mergeScoreMoments,
   pickMoreRecentProvenance,
   type HighScoreProvenance,
   type LeaderboardIdentity,
+  type ScoreMoments,
   type SeasonContribution,
   type PerformanceRow,
 } from "./leaderboards";
@@ -135,6 +139,8 @@ interface PersonalAgg {
   highSetWeek: number | null;
   poaSum: number;
   poaGames: number;
+  /** Moments of every individual scratch game counted in `games`. */
+  moments: ScoreMoments;
   framesRolled: number;
   strikes: number;
   spares: number;
@@ -151,6 +157,7 @@ function emptyPersonal(): PersonalAgg {
     games: 0, scratchPinfall: 0, highGame: null, highSet: null,
     highGameWeek: null, highSetWeek: null,
     poaSum: 0, poaGames: 0,
+    moments: emptyScoreMoments(),
     framesRolled: 0, strikes: 0, spares: 0, opens: 0, openPinsLeft: 0,
     clutchMarks: 0, clutchOpportunities: 0, hasFrames: false,
     overallWins: 0, overallHasCredit: false,
@@ -237,6 +244,7 @@ export function buildCurrentPublishedAggregates(
           for (const g of games as readonly GameLinescore[]) {
             agg.games += 1;
             agg.scratchPinfall += g.scratchTotal;
+            addScoresToMoments(agg.moments, [g.scratchTotal]);
             updateHighGame(agg, g.scratchTotal, wk);
             if (typeof entryAvg === "number") {
               agg.poaSum += g.scratchTotal - entryAvg;
@@ -261,6 +269,7 @@ export function buildCurrentPublishedAggregates(
             if (typeof s !== "number") continue;
             agg.games += 1;
             agg.scratchPinfall += s;
+            addScoresToMoments(agg.moments, [s]);
             updateHighGame(agg, s, wk);
             if (typeof entryAvg === "number") {
               agg.poaSum += s - entryAvg;
@@ -322,6 +331,9 @@ export function buildCurrentSeasonContribs(input: CurrentSeasonInput): SeasonCon
     if (!agg) return;
     c.games += agg.games;
     c.scratchPinfall += agg.scratchPinfall;
+    if (agg.moments.n > 0) {
+      c.scoreMoments = mergeScoreMoments(c.scoreMoments ?? emptyScoreMoments(), agg.moments);
+    }
     if (agg.highGame != null) {
       const p = prov(agg.highGame, agg.highGameWeek);
       if (c.highGame == null || agg.highGame > c.highGame) {
@@ -439,9 +451,25 @@ export function buildHistoricalSeasonContribs(
     else if (total === w.hs && (w.hsWeek == null || wk > w.hsWeek)) w.hsWeek = wk;
   };
 
+  // Career Consistency: moments of each ACTUAL bowler's individual scratch
+  // games. Same source as the High Game walk below — the actual ref (so a
+  // substitute's games are the substitute's), never an absent side, and
+  // only games with a real score (a Not Bowled game is null, never 0).
+  // A summary-only season has no weekly matches and so yields no moments:
+  // its totals cannot tell us how the individual games were spread.
+  const momentsByRef = new Map<string, ScoreMoments>();
+  const trackMoments = (ref: string, scores: readonly number[]) => {
+    if (!ref || scores.length === 0) return;
+    let mo = momentsByRef.get(ref);
+    if (!mo) { mo = emptyScoreMoments(); momentsByRef.set(ref, mo); }
+    addScoresToMoments(mo, scores);
+  };
+
   for (const week of snap.weeks ?? []) {
     for (const m of week.matches ?? []) {
       const wk = m.weekNumber ?? week.weekNumber;
+      if (!m.absentA && m.scratchGamesA) trackMoments(m.actualA, bowledGameScores(m.scratchGamesA));
+      if (!m.absentB && m.scratchGamesB) trackMoments(m.actualB, bowledGameScores(m.scratchGamesB));
       if (!m.absentA && m.scratchGamesA) {
         const w = ensureWk(m.actualA);
         for (const s of bowledGameScores(m.scratchGamesA)) trackHG(w, s, wk);
@@ -522,6 +550,10 @@ export function buildHistoricalSeasonContribs(
     if (usedSummary) filledFromSummary.add(p.ref);
     if (games != null) c.games += games;
     if (pinfall != null) c.scratchPinfall += pinfall;
+    const refMoments = momentsByRef.get(p.ref);
+    if (refMoments) {
+      c.scoreMoments = mergeScoreMoments(c.scoreMoments ?? emptyScoreMoments(), refMoments);
+    }
     if (hg != null) applyHighGame(c, p.ref, hg);
     if (hs != null) applyHighSet(c, p.ref, hs);
     const rec = extractHistoricalRecordContribution({

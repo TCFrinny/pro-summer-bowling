@@ -43,6 +43,7 @@ type MenuEntry =
       label: string;
       primaryLabel: string;
       secondaryLabel: string;
+      footnote?: string;
     }
   | {
       kind: "performance";
@@ -63,6 +64,7 @@ const MENU: MenuEntry[] = (() => {
     items.push({
       kind: "career", id: c.id, group: c.group, label: c.label,
       primaryLabel: c.primaryLabel, secondaryLabel: c.secondaryLabel,
+      ...(c.footnote ? { footnote: c.footnote } : {}),
     });
     if (c.id === "scratchPinfall") {
       // Insert performance-level HG/HS immediately after Scratch Pinfall.
@@ -223,6 +225,9 @@ export function AllTimeLeaderboards() {
             <div className="rounded-md border border-dashed border-border p-3 text-xs text-muted-foreground">
               No qualifying bowlers yet for this category.
             </div>
+          )}
+          {activeCat.kind === "career" && activeCat.footnote && (
+            <p className="mt-2 text-xs text-muted-foreground">{activeCat.footnote}</p>
           )}
         </>
       )}
