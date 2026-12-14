@@ -8,3 +8,4 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+- Archived Statistics eligibility (Scratch Average, Offense, Defense, Two-Way) lives only in `src/lib/archived-stat-qualification.ts`; the route renders `buildArchivedStatisticsBoards` output. Why: one shared season-to-date rule, kept out of current-season/All-Time boards and out of `ratings.ts`.

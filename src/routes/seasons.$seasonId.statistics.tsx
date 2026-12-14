@@ -4,14 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { getPublicHistoricalSnapshot } from "@/lib/historical-repo.functions";
 import { EmptyState } from "@/components/layout/AppShell";
-import {
-  computeSeasonRatings, formatRating,
-  leaderboardOffense, leaderboardDefense, leaderboardTwoWay,
-} from "@/lib/ratings";
-import { ratingGamesFromHistoricalSnapshot } from "@/lib/ratings-extract";
-import {
-  HIGH_GAME_MILESTONE, HIGH_SET_MILESTONE, mergeMilestoneRows,
-} from "@/lib/leaderboard-milestone";
+import { formatRating } from "@/lib/ratings";
+import { buildArchivedStatisticsBoards } from "@/lib/archived-stat-qualification";
 
 export const Route = createFileRoute("/seasons/$seasonId/statistics")({
   component: StatsPage,
@@ -24,27 +18,12 @@ function StatsPage() {
     queryFn: () => getPublicHistoricalSnapshot({ data: { seasonId } }),
   });
   const snap = q.data?.snapshot;
-  const ratings = useMemo(() => {
-    if (!snap) return null;
-    const nameOf = (ref: string) =>
-      snap.participants.find((p) => p.ref === ref)?.displayName ?? ref;
-    const rows = ratingGamesFromHistoricalSnapshot(snap);
-    const base = computeSeasonRatings(rows).map((r) => ({ ...r, displayName: nameOf(r.personRef) }));
-    return {
-      offense: leaderboardOffense(base).slice(0, 10),
-      defense: leaderboardDefense(base).slice(0, 10),
-      twoWay: leaderboardTwoWay(base).slice(0, 10),
-    };
-  }, [snap]);
-  if (!snap) return <EmptyState title="Statistics unavailable" description="No cached snapshot." />;
-  const rows = snap.standings.filter((r) => r.games != null && r.games > 0);
-  const byAvg = [...rows].sort((a, b) => (b.scratchAverage ?? 0) - (a.scratchAverage ?? 0)).slice(0, 10);
-  const sortedHigh = [...rows].filter((r) => r.highGame != null).sort((a, b) => (b.highGame ?? 0) - (a.highGame ?? 0));
-  const byHigh = mergeMilestoneRows(sortedHigh.slice(0, 10), sortedHigh, (r) => r.highGame ?? 0, HIGH_GAME_MILESTONE);
-  const sortedSet = [...rows].filter((r) => r.highSet != null).sort((a, b) => (b.highSet ?? 0) - (a.highSet ?? 0));
-  const bySet = mergeMilestoneRows(sortedSet.slice(0, 10), sortedSet, (r) => r.highSet ?? 0, HIGH_SET_MILESTONE);
+  const boards = useMemo(() => (snap ? buildArchivedStatisticsBoards(snap) : null), [snap]);
+  if (!snap || !boards) return <EmptyState title="Statistics unavailable" description="No cached snapshot." />;
+  const { average: byAvg, highGame: byHigh, highSet: bySet, ratings, note } = boards;
   return (
     <div className="space-y-6">
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
       <div className="grid gap-4 md:grid-cols-3">
         <Board title="Scratch Average" rows={byAvg} value={(r) => r.scratchAverage != null ? r.scratchAverage.toFixed(1) : "—"} seasonId={seasonId} />
         <Board title="High Game" rows={byHigh} value={(r) => r.highGame ?? "—"} seasonId={seasonId} />
@@ -68,7 +47,7 @@ function StatsPage() {
               id: r.personRef, name: r.displayName, value: r.twoWayRating!, sample: Math.min(r.details.actualGames, r.details.opponentGames) }))} />
           </div>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            Ratings are centered at 100 (season average). Requires ≥6 games for offense, ≥6 opponent games for defense.
+            Ratings are centered at 100 (season average). Requires ≥6 games for offense, ≥6 opponent games for defense.{note ? ` ${note}` : ""}
           </p>
         </section>
       )}
