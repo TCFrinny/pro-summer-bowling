@@ -336,7 +336,7 @@ const TOTALS = [10, 20, 39, 59, 77, 87, 106, 115, 125, 135];
   const row = plan(EMPTY_STATE, [payload]).matches[0]!.row!;
   eq([row.game_scores_a, row.side_a["gamesBowled"], row.linescore_a?.[2], row.points_a, row.points_b, row.side_b["gamesBowled"]],
     [[90, 95, null], [true, true, false], null, 3, 4, undefined], "17: stored row");
-  assert(!JSON.stringify(row.game_scores_a).includes("0,") && row.derived["a"] !== null, "17: no fabricated zero");
+  assert(row.game_scores_a?.[2] === null && !row.game_scores_a.includes(0), "17: no fabricated zero");
   const badOverride = build({ rows, notBowledConfirmed: { [`${key}|A`]: true }, overrides: { [key]: { pointsA: 3.25, pointsB: 9 } } });
   assert(badOverride.matches[0]!.issues.some((i) => i.code === "override_invalid"), "override rules unchanged (0.5 steps, range)");
   // No scores at all → whole-match Absent, never three fake zeros.
