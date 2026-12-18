@@ -50,6 +50,7 @@ import "./archived-stat-qualification";
 import "./historical-partial-match";
 import "./career-consistency";
 import "./historical-bulk-import";
+import "./historical-bulk-import-crash";
 
 
 

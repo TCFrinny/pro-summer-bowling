@@ -23,6 +23,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { bulkImportSchema } from "@/lib/historical-import-schema";
+import { looseFrom } from "@/lib/supabase-loose-from";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import {
@@ -1314,7 +1316,7 @@ interface HistoricalImportLoad {
 
 async function loadHistoricalImportState(sb: Sb, seasonId: string): Promise<HistoricalImportLoad> {
   const season = await ensureNonCurrentSeason(sb, seasonId);
-  const from = sb.from as unknown as LooseFrom;
+  const from = looseFrom(sb);
   const [participants, lanePairs, weeksQ, slotsQ, resultsQ] = await Promise.all([
     loadParticipants(sb, seasonId),
     loadLanePairConfig(sb, seasonId),
@@ -1391,58 +1393,13 @@ export const adminGetHistoricalImportContext = createServerFn({ method: "GET" })
     return state;
   });
 
-const importLinescoreGame = z.object({
-  marks: z.array(z.string().max(4)).length(10),
-  cumulatives: z.array(z.number().int().min(0).max(300)).length(10),
-}).nullable();
-const importMask = z.tuple([z.boolean(), z.boolean(), z.boolean()]).nullable();
-const importSide = z.object({
-  status: z.enum(["rostered", "substitute", "absent"]),
-  actualRef: z.string().min(1),
-  gamesBowled: importMask,
-});
-const bulkImportSchema = z.object({
-  seasonId: z.string().uuid(),
-  options: z.object({
-    createMissingWeeks: z.boolean(),
-    writeSchedule: z.boolean(),
-    importResults: z.boolean(),
-    rebuildSnapshot: z.boolean(),
-    publishImportedWeeks: z.boolean(),
-    allowPublished: z.boolean(),
-    confirmPublishedRisk: z.boolean(),
-  }),
-  matches: z.array(z.object({
-    key: z.string().min(1).max(400),
-    weekNumber: z.number().int().min(1).max(60),
-    lanePair: z.string().min(1).max(20),
-    bowlerARef: z.string().min(1),
-    bowlerBRef: z.string().min(1),
-    action: z.enum(["import", "replace"]),
-    result: z.object({
-      detailMode: z.enum(["full_linescore", "game_scores"]),
-      sideA: importSide,
-      sideB: importSide,
-      gameScoresA: gameScoreTuple,
-      gameScoresB: gameScoreTuple,
-      linescoreA: z.array(importLinescoreGame).length(3).nullable(),
-      linescoreB: z.array(importLinescoreGame).length(3).nullable(),
-      pointOverride: z.object({
-        pointsA: z.number().min(0),
-        pointsB: z.number().min(0),
-        reason: z.string().max(500).optional(),
-      }).nullable(),
-    }).nullable(),
-  })).min(1).max(5000),
-});
-
 export const adminBulkImportHistoricalSeason = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((v) => bulkImportSchema.parse(v))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const sb = context.supabase;
-    const from = sb.from as unknown as LooseFrom;
+    const from = looseFrom(sb);
     const { state, rawSlots, rawResults } = await loadHistoricalImportState(sb, data.seasonId);
 
     // ---- validate EVERYTHING before the first write --------------------
