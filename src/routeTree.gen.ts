@@ -9,89 +9,44 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as AdminRouteImport } from './routes/admin'
-import { Route as AdminLoginRouteImport } from './routes/admin-login'
-import { Route as BowlersRouteImport } from './routes/bowlers'
-import { Route as EliminationRouteImport } from './routes/elimination'
-import { Route as LaneDataRouteImport } from './routes/lane-data'
-import { Route as LeaderboardsRouteImport } from './routes/leaderboards'
-import { Route as ScheduleRouteImport } from './routes/schedule'
-import { Route as SeasonsRouteImport } from './routes/seasons'
-import { Route as StandingsRouteImport } from './routes/standings'
-import { Route as StatisticsRouteImport } from './routes/statistics'
 import { Route as WeeklyResultsRouteImport } from './routes/weekly-results'
-import { Route as AdminBowlersRouteImport } from './routes/admin.bowlers'
-import { Route as AdminLiveScoringRouteImport } from './routes/admin.live-scoring'
-import { Route as AdminPeopleRouteImport } from './routes/admin.people'
-import { Route as AdminResultsRouteImport } from './routes/admin.results'
-import { Route as AdminScheduleRouteImport } from './routes/admin.schedule'
-import { Route as AdminSeasonsRouteImport } from './routes/admin.seasons'
-import { Route as BowlersBowlerIdRouteImport } from './routes/bowlers.$bowlerId'
-import { Route as LeaderboardsIndexRouteImport } from './routes/leaderboards.index'
-import { Route as LeaderboardsAdvancedRouteImport } from './routes/leaderboards.advanced'
-import { Route as PeoplePersonIdRouteImport } from './routes/people.$personId'
+import { Route as StatisticsRouteImport } from './routes/statistics'
+import { Route as StandingsRouteImport } from './routes/standings'
+import { Route as SeasonsRouteImport } from './routes/seasons'
+import { Route as ScheduleRouteImport } from './routes/schedule'
+import { Route as LeaderboardsRouteImport } from './routes/leaderboards'
+import { Route as LaneDataRouteImport } from './routes/lane-data'
+import { Route as EliminationRouteImport } from './routes/elimination'
+import { Route as BowlersRouteImport } from './routes/bowlers'
+import { Route as AdminLoginRouteImport } from './routes/admin-login'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as SeasonsIndexRouteImport } from './routes/seasons.index'
+import { Route as LeaderboardsIndexRouteImport } from './routes/leaderboards.index'
 import { Route as SeasonsSeasonIdRouteImport } from './routes/seasons.$seasonId'
-import { Route as AdminSeasonsIndexRouteImport } from './routes/admin.seasons.index'
-import { Route as AdminSeasonsSeasonIdRouteImport } from './routes/admin.seasons.$seasonId'
-import { Route as BowlersSubSubstituteIdRouteImport } from './routes/bowlers.sub.$substituteId'
+import { Route as PeoplePersonIdRouteImport } from './routes/people.$personId'
+import { Route as LeaderboardsAdvancedRouteImport } from './routes/leaderboards.advanced'
+import { Route as BowlersBowlerIdRouteImport } from './routes/bowlers.$bowlerId'
+import { Route as AdminSeasonsRouteImport } from './routes/admin.seasons'
+import { Route as AdminScheduleRouteImport } from './routes/admin.schedule'
+import { Route as AdminResultsRouteImport } from './routes/admin.results'
+import { Route as AdminPeopleRouteImport } from './routes/admin.people'
+import { Route as AdminLiveScoringRouteImport } from './routes/admin.live-scoring'
+import { Route as AdminBowlersRouteImport } from './routes/admin.bowlers'
 import { Route as SeasonsSeasonIdIndexRouteImport } from './routes/seasons.$seasonId.index'
-import { Route as SeasonsSeasonIdResultsRouteImport } from './routes/seasons.$seasonId.results'
-import { Route as SeasonsSeasonIdScheduleRouteImport } from './routes/seasons.$seasonId.schedule'
-import { Route as SeasonsSeasonIdStandingsRouteImport } from './routes/seasons.$seasonId.standings'
-import { Route as SeasonsSeasonIdStatisticsRouteImport } from './routes/seasons.$seasonId.statistics'
+import { Route as AdminSeasonsIndexRouteImport } from './routes/admin.seasons.index'
 import { Route as SeasonsSeasonIdWeeklyResultsRouteImport } from './routes/seasons.$seasonId.weekly-results'
+import { Route as SeasonsSeasonIdStatisticsRouteImport } from './routes/seasons.$seasonId.statistics'
+import { Route as SeasonsSeasonIdStandingsRouteImport } from './routes/seasons.$seasonId.standings'
+import { Route as SeasonsSeasonIdScheduleRouteImport } from './routes/seasons.$seasonId.schedule'
+import { Route as SeasonsSeasonIdResultsRouteImport } from './routes/seasons.$seasonId.results'
+import { Route as BowlersSubSubstituteIdRouteImport } from './routes/bowlers.sub.$substituteId'
+import { Route as AdminSeasonsSeasonIdRouteImport } from './routes/admin.seasons.$seasonId'
 import { Route as SeasonsSeasonIdBowlersParticipantRefRouteImport } from './routes/seasons.$seasonId.bowlers.$participantRef'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminRoute = AdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminLoginRoute = AdminLoginRouteImport.update({
-  id: '/admin-login',
-  path: '/admin-login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const BowlersRoute = BowlersRouteImport.update({
-  id: '/bowlers',
-  path: '/bowlers',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EliminationRoute = EliminationRouteImport.update({
-  id: '/elimination',
-  path: '/elimination',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LaneDataRoute = LaneDataRouteImport.update({
-  id: '/lane-data',
-  path: '/lane-data',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LeaderboardsRoute = LeaderboardsRouteImport.update({
-  id: '/leaderboards',
-  path: '/leaderboards',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ScheduleRoute = ScheduleRouteImport.update({
-  id: '/schedule',
-  path: '/schedule',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SeasonsRoute = SeasonsRouteImport.update({
-  id: '/seasons',
-  path: '/seasons',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const StandingsRoute = StandingsRouteImport.update({
-  id: '/standings',
-  path: '/standings',
+const WeeklyResultsRoute = WeeklyResultsRouteImport.update({
+  id: '/weekly-results',
+  path: '/weekly-results',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatisticsRoute = StatisticsRouteImport.update({
@@ -99,59 +54,54 @@ const StatisticsRoute = StatisticsRouteImport.update({
   path: '/statistics',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WeeklyResultsRoute = WeeklyResultsRouteImport.update({
-  id: '/weekly-results',
-  path: '/weekly-results',
+const StandingsRoute = StandingsRouteImport.update({
+  id: '/standings',
+  path: '/standings',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdminBowlersRoute = AdminBowlersRouteImport.update({
-  id: '/bowlers',
-  path: '/bowlers',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminLiveScoringRoute = AdminLiveScoringRouteImport.update({
-  id: '/live-scoring',
-  path: '/live-scoring',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminPeopleRoute = AdminPeopleRouteImport.update({
-  id: '/people',
-  path: '/people',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminResultsRoute = AdminResultsRouteImport.update({
-  id: '/results',
-  path: '/results',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminScheduleRoute = AdminScheduleRouteImport.update({
-  id: '/schedule',
-  path: '/schedule',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminSeasonsRoute = AdminSeasonsRouteImport.update({
+const SeasonsRoute = SeasonsRouteImport.update({
   id: '/seasons',
   path: '/seasons',
-  getParentRoute: () => AdminRoute,
+  getParentRoute: () => rootRouteImport,
 } as any)
-const BowlersBowlerIdRoute = BowlersBowlerIdRouteImport.update({
-  id: '/$bowlerId',
-  path: '/$bowlerId',
-  getParentRoute: () => BowlersRoute,
+const ScheduleRoute = ScheduleRouteImport.update({
+  id: '/schedule',
+  path: '/schedule',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const LeaderboardsIndexRoute = LeaderboardsIndexRouteImport.update({
+const LeaderboardsRoute = LeaderboardsRouteImport.update({
+  id: '/leaderboards',
+  path: '/leaderboards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LaneDataRoute = LaneDataRouteImport.update({
+  id: '/lane-data',
+  path: '/lane-data',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EliminationRoute = EliminationRouteImport.update({
+  id: '/elimination',
+  path: '/elimination',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BowlersRoute = BowlersRouteImport.update({
+  id: '/bowlers',
+  path: '/bowlers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminLoginRoute = AdminLoginRouteImport.update({
+  id: '/admin-login',
+  path: '/admin-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => LeaderboardsRoute,
-} as any)
-const LeaderboardsAdvancedRoute = LeaderboardsAdvancedRouteImport.update({
-  id: '/advanced',
-  path: '/advanced',
-  getParentRoute: () => LeaderboardsRoute,
-} as any)
-const PeoplePersonIdRoute = PeoplePersonIdRouteImport.update({
-  id: '/people/$personId',
-  path: '/people/$personId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SeasonsIndexRoute = SeasonsIndexRouteImport.update({
@@ -159,45 +109,75 @@ const SeasonsIndexRoute = SeasonsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => SeasonsRoute,
 } as any)
+const LeaderboardsIndexRoute = LeaderboardsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LeaderboardsRoute,
+} as any)
 const SeasonsSeasonIdRoute = SeasonsSeasonIdRouteImport.update({
   id: '/$seasonId',
   path: '/$seasonId',
   getParentRoute: () => SeasonsRoute,
 } as any)
-const AdminSeasonsIndexRoute = AdminSeasonsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AdminSeasonsRoute,
+const PeoplePersonIdRoute = PeoplePersonIdRouteImport.update({
+  id: '/people/$personId',
+  path: '/people/$personId',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AdminSeasonsSeasonIdRoute = AdminSeasonsSeasonIdRouteImport.update({
-  id: '/$seasonId',
-  path: '/$seasonId',
-  getParentRoute: () => AdminSeasonsRoute,
+const LeaderboardsAdvancedRoute = LeaderboardsAdvancedRouteImport.update({
+  id: '/advanced',
+  path: '/advanced',
+  getParentRoute: () => LeaderboardsRoute,
 } as any)
-const BowlersSubSubstituteIdRoute = BowlersSubSubstituteIdRouteImport.update({
-  id: '/sub/$substituteId',
-  path: '/sub/$substituteId',
+const BowlersBowlerIdRoute = BowlersBowlerIdRouteImport.update({
+  id: '/$bowlerId',
+  path: '/$bowlerId',
   getParentRoute: () => BowlersRoute,
+} as any)
+const AdminSeasonsRoute = AdminSeasonsRouteImport.update({
+  id: '/seasons',
+  path: '/seasons',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminScheduleRoute = AdminScheduleRouteImport.update({
+  id: '/schedule',
+  path: '/schedule',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminResultsRoute = AdminResultsRouteImport.update({
+  id: '/results',
+  path: '/results',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPeopleRoute = AdminPeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminLiveScoringRoute = AdminLiveScoringRouteImport.update({
+  id: '/live-scoring',
+  path: '/live-scoring',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBowlersRoute = AdminBowlersRouteImport.update({
+  id: '/bowlers',
+  path: '/bowlers',
+  getParentRoute: () => AdminRoute,
 } as any)
 const SeasonsSeasonIdIndexRoute = SeasonsSeasonIdIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => SeasonsSeasonIdRoute,
 } as any)
-const SeasonsSeasonIdResultsRoute = SeasonsSeasonIdResultsRouteImport.update({
-  id: '/results',
-  path: '/results',
-  getParentRoute: () => SeasonsSeasonIdRoute,
+const AdminSeasonsIndexRoute = AdminSeasonsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminSeasonsRoute,
 } as any)
-const SeasonsSeasonIdScheduleRoute = SeasonsSeasonIdScheduleRouteImport.update({
-  id: '/schedule',
-  path: '/schedule',
-  getParentRoute: () => SeasonsSeasonIdRoute,
-} as any)
-const SeasonsSeasonIdStandingsRoute =
-  SeasonsSeasonIdStandingsRouteImport.update({
-    id: '/standings',
-    path: '/standings',
+const SeasonsSeasonIdWeeklyResultsRoute =
+  SeasonsSeasonIdWeeklyResultsRouteImport.update({
+    id: '/weekly-results',
+    path: '/weekly-results',
     getParentRoute: () => SeasonsSeasonIdRoute,
   } as any)
 const SeasonsSeasonIdStatisticsRoute =
@@ -206,12 +186,32 @@ const SeasonsSeasonIdStatisticsRoute =
     path: '/statistics',
     getParentRoute: () => SeasonsSeasonIdRoute,
   } as any)
-const SeasonsSeasonIdWeeklyResultsRoute =
-  SeasonsSeasonIdWeeklyResultsRouteImport.update({
-    id: '/weekly-results',
-    path: '/weekly-results',
+const SeasonsSeasonIdStandingsRoute =
+  SeasonsSeasonIdStandingsRouteImport.update({
+    id: '/standings',
+    path: '/standings',
     getParentRoute: () => SeasonsSeasonIdRoute,
   } as any)
+const SeasonsSeasonIdScheduleRoute = SeasonsSeasonIdScheduleRouteImport.update({
+  id: '/schedule',
+  path: '/schedule',
+  getParentRoute: () => SeasonsSeasonIdRoute,
+} as any)
+const SeasonsSeasonIdResultsRoute = SeasonsSeasonIdResultsRouteImport.update({
+  id: '/results',
+  path: '/results',
+  getParentRoute: () => SeasonsSeasonIdRoute,
+} as any)
+const BowlersSubSubstituteIdRoute = BowlersSubSubstituteIdRouteImport.update({
+  id: '/sub/$substituteId',
+  path: '/sub/$substituteId',
+  getParentRoute: () => BowlersRoute,
+} as any)
+const AdminSeasonsSeasonIdRoute = AdminSeasonsSeasonIdRouteImport.update({
+  id: '/$seasonId',
+  path: '/$seasonId',
+  getParentRoute: () => AdminSeasonsRoute,
+} as any)
 const SeasonsSeasonIdBowlersParticipantRefRoute =
   SeasonsSeasonIdBowlersParticipantRefRouteImport.update({
     id: '/bowlers/$participantRef',
@@ -449,74 +449,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin': {
-      id: '/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AdminRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin-login': {
-      id: '/admin-login'
-      path: '/admin-login'
-      fullPath: '/admin-login'
-      preLoaderRoute: typeof AdminLoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/bowlers': {
-      id: '/bowlers'
-      path: '/bowlers'
-      fullPath: '/bowlers'
-      preLoaderRoute: typeof BowlersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/elimination': {
-      id: '/elimination'
-      path: '/elimination'
-      fullPath: '/elimination'
-      preLoaderRoute: typeof EliminationRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/lane-data': {
-      id: '/lane-data'
-      path: '/lane-data'
-      fullPath: '/lane-data'
-      preLoaderRoute: typeof LaneDataRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/leaderboards': {
-      id: '/leaderboards'
-      path: '/leaderboards'
-      fullPath: '/leaderboards'
-      preLoaderRoute: typeof LeaderboardsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/schedule': {
-      id: '/schedule'
-      path: '/schedule'
-      fullPath: '/schedule'
-      preLoaderRoute: typeof ScheduleRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/seasons': {
-      id: '/seasons'
-      path: '/seasons'
-      fullPath: '/seasons'
-      preLoaderRoute: typeof SeasonsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/standings': {
-      id: '/standings'
-      path: '/standings'
-      fullPath: '/standings'
-      preLoaderRoute: typeof StandingsRouteImport
+    '/weekly-results': {
+      id: '/weekly-results'
+      path: '/weekly-results'
+      fullPath: '/weekly-results'
+      preLoaderRoute: typeof WeeklyResultsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/statistics': {
@@ -526,81 +463,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StatisticsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/weekly-results': {
-      id: '/weekly-results'
-      path: '/weekly-results'
-      fullPath: '/weekly-results'
-      preLoaderRoute: typeof WeeklyResultsRouteImport
+    '/standings': {
+      id: '/standings'
+      path: '/standings'
+      fullPath: '/standings'
+      preLoaderRoute: typeof StandingsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/admin/bowlers': {
-      id: '/admin/bowlers'
-      path: '/bowlers'
-      fullPath: '/admin/bowlers'
-      preLoaderRoute: typeof AdminBowlersRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/live-scoring': {
-      id: '/admin/live-scoring'
-      path: '/live-scoring'
-      fullPath: '/admin/live-scoring'
-      preLoaderRoute: typeof AdminLiveScoringRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/people': {
-      id: '/admin/people'
-      path: '/people'
-      fullPath: '/admin/people'
-      preLoaderRoute: typeof AdminPeopleRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/results': {
-      id: '/admin/results'
-      path: '/results'
-      fullPath: '/admin/results'
-      preLoaderRoute: typeof AdminResultsRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/schedule': {
-      id: '/admin/schedule'
-      path: '/schedule'
-      fullPath: '/admin/schedule'
-      preLoaderRoute: typeof AdminScheduleRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/seasons': {
-      id: '/admin/seasons'
+    '/seasons': {
+      id: '/seasons'
       path: '/seasons'
-      fullPath: '/admin/seasons'
-      preLoaderRoute: typeof AdminSeasonsRouteImport
-      parentRoute: typeof AdminRoute
+      fullPath: '/seasons'
+      preLoaderRoute: typeof SeasonsRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/bowlers/$bowlerId': {
-      id: '/bowlers/$bowlerId'
-      path: '/$bowlerId'
-      fullPath: '/bowlers/$bowlerId'
-      preLoaderRoute: typeof BowlersBowlerIdRouteImport
-      parentRoute: typeof BowlersRoute
+    '/schedule': {
+      id: '/schedule'
+      path: '/schedule'
+      fullPath: '/schedule'
+      preLoaderRoute: typeof ScheduleRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/leaderboards/': {
-      id: '/leaderboards/'
+    '/leaderboards': {
+      id: '/leaderboards'
+      path: '/leaderboards'
+      fullPath: '/leaderboards'
+      preLoaderRoute: typeof LeaderboardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lane-data': {
+      id: '/lane-data'
+      path: '/lane-data'
+      fullPath: '/lane-data'
+      preLoaderRoute: typeof LaneDataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/elimination': {
+      id: '/elimination'
+      path: '/elimination'
+      fullPath: '/elimination'
+      preLoaderRoute: typeof EliminationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bowlers': {
+      id: '/bowlers'
+      path: '/bowlers'
+      fullPath: '/bowlers'
+      preLoaderRoute: typeof BowlersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin-login': {
+      id: '/admin-login'
+      path: '/admin-login'
+      fullPath: '/admin-login'
+      preLoaderRoute: typeof AdminLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/': {
+      id: '/'
       path: '/'
-      fullPath: '/leaderboards/'
-      preLoaderRoute: typeof LeaderboardsIndexRouteImport
-      parentRoute: typeof LeaderboardsRoute
-    }
-    '/leaderboards/advanced': {
-      id: '/leaderboards/advanced'
-      path: '/advanced'
-      fullPath: '/leaderboards/advanced'
-      preLoaderRoute: typeof LeaderboardsAdvancedRouteImport
-      parentRoute: typeof LeaderboardsRoute
-    }
-    '/people/$personId': {
-      id: '/people/$personId'
-      path: '/people/$personId'
-      fullPath: '/people/$personId'
-      preLoaderRoute: typeof PeoplePersonIdRouteImport
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/seasons/': {
@@ -610,6 +540,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeasonsIndexRouteImport
       parentRoute: typeof SeasonsRoute
     }
+    '/leaderboards/': {
+      id: '/leaderboards/'
+      path: '/'
+      fullPath: '/leaderboards/'
+      preLoaderRoute: typeof LeaderboardsIndexRouteImport
+      parentRoute: typeof LeaderboardsRoute
+    }
     '/seasons/$seasonId': {
       id: '/seasons/$seasonId'
       path: '/$seasonId'
@@ -617,26 +554,68 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeasonsSeasonIdRouteImport
       parentRoute: typeof SeasonsRoute
     }
-    '/admin/seasons/': {
-      id: '/admin/seasons/'
-      path: '/'
-      fullPath: '/admin/seasons/'
-      preLoaderRoute: typeof AdminSeasonsIndexRouteImport
-      parentRoute: typeof AdminSeasonsRoute
+    '/people/$personId': {
+      id: '/people/$personId'
+      path: '/people/$personId'
+      fullPath: '/people/$personId'
+      preLoaderRoute: typeof PeoplePersonIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/admin/seasons/$seasonId': {
-      id: '/admin/seasons/$seasonId'
-      path: '/$seasonId'
-      fullPath: '/admin/seasons/$seasonId'
-      preLoaderRoute: typeof AdminSeasonsSeasonIdRouteImport
-      parentRoute: typeof AdminSeasonsRoute
+    '/leaderboards/advanced': {
+      id: '/leaderboards/advanced'
+      path: '/advanced'
+      fullPath: '/leaderboards/advanced'
+      preLoaderRoute: typeof LeaderboardsAdvancedRouteImport
+      parentRoute: typeof LeaderboardsRoute
     }
-    '/bowlers/sub/$substituteId': {
-      id: '/bowlers/sub/$substituteId'
-      path: '/sub/$substituteId'
-      fullPath: '/bowlers/sub/$substituteId'
-      preLoaderRoute: typeof BowlersSubSubstituteIdRouteImport
+    '/bowlers/$bowlerId': {
+      id: '/bowlers/$bowlerId'
+      path: '/$bowlerId'
+      fullPath: '/bowlers/$bowlerId'
+      preLoaderRoute: typeof BowlersBowlerIdRouteImport
       parentRoute: typeof BowlersRoute
+    }
+    '/admin/seasons': {
+      id: '/admin/seasons'
+      path: '/seasons'
+      fullPath: '/admin/seasons'
+      preLoaderRoute: typeof AdminSeasonsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/schedule': {
+      id: '/admin/schedule'
+      path: '/schedule'
+      fullPath: '/admin/schedule'
+      preLoaderRoute: typeof AdminScheduleRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/results': {
+      id: '/admin/results'
+      path: '/results'
+      fullPath: '/admin/results'
+      preLoaderRoute: typeof AdminResultsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/people': {
+      id: '/admin/people'
+      path: '/people'
+      fullPath: '/admin/people'
+      preLoaderRoute: typeof AdminPeopleRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/live-scoring': {
+      id: '/admin/live-scoring'
+      path: '/live-scoring'
+      fullPath: '/admin/live-scoring'
+      preLoaderRoute: typeof AdminLiveScoringRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/bowlers': {
+      id: '/admin/bowlers'
+      path: '/bowlers'
+      fullPath: '/admin/bowlers'
+      preLoaderRoute: typeof AdminBowlersRouteImport
+      parentRoute: typeof AdminRoute
     }
     '/seasons/$seasonId/': {
       id: '/seasons/$seasonId/'
@@ -645,25 +624,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeasonsSeasonIdIndexRouteImport
       parentRoute: typeof SeasonsSeasonIdRoute
     }
-    '/seasons/$seasonId/results': {
-      id: '/seasons/$seasonId/results'
-      path: '/results'
-      fullPath: '/seasons/$seasonId/results'
-      preLoaderRoute: typeof SeasonsSeasonIdResultsRouteImport
-      parentRoute: typeof SeasonsSeasonIdRoute
+    '/admin/seasons/': {
+      id: '/admin/seasons/'
+      path: '/'
+      fullPath: '/admin/seasons/'
+      preLoaderRoute: typeof AdminSeasonsIndexRouteImport
+      parentRoute: typeof AdminSeasonsRoute
     }
-    '/seasons/$seasonId/schedule': {
-      id: '/seasons/$seasonId/schedule'
-      path: '/schedule'
-      fullPath: '/seasons/$seasonId/schedule'
-      preLoaderRoute: typeof SeasonsSeasonIdScheduleRouteImport
-      parentRoute: typeof SeasonsSeasonIdRoute
-    }
-    '/seasons/$seasonId/standings': {
-      id: '/seasons/$seasonId/standings'
-      path: '/standings'
-      fullPath: '/seasons/$seasonId/standings'
-      preLoaderRoute: typeof SeasonsSeasonIdStandingsRouteImport
+    '/seasons/$seasonId/weekly-results': {
+      id: '/seasons/$seasonId/weekly-results'
+      path: '/weekly-results'
+      fullPath: '/seasons/$seasonId/weekly-results'
+      preLoaderRoute: typeof SeasonsSeasonIdWeeklyResultsRouteImport
       parentRoute: typeof SeasonsSeasonIdRoute
     }
     '/seasons/$seasonId/statistics': {
@@ -673,12 +645,40 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeasonsSeasonIdStatisticsRouteImport
       parentRoute: typeof SeasonsSeasonIdRoute
     }
-    '/seasons/$seasonId/weekly-results': {
-      id: '/seasons/$seasonId/weekly-results'
-      path: '/weekly-results'
-      fullPath: '/seasons/$seasonId/weekly-results'
-      preLoaderRoute: typeof SeasonsSeasonIdWeeklyResultsRouteImport
+    '/seasons/$seasonId/standings': {
+      id: '/seasons/$seasonId/standings'
+      path: '/standings'
+      fullPath: '/seasons/$seasonId/standings'
+      preLoaderRoute: typeof SeasonsSeasonIdStandingsRouteImport
       parentRoute: typeof SeasonsSeasonIdRoute
+    }
+    '/seasons/$seasonId/schedule': {
+      id: '/seasons/$seasonId/schedule'
+      path: '/schedule'
+      fullPath: '/seasons/$seasonId/schedule'
+      preLoaderRoute: typeof SeasonsSeasonIdScheduleRouteImport
+      parentRoute: typeof SeasonsSeasonIdRoute
+    }
+    '/seasons/$seasonId/results': {
+      id: '/seasons/$seasonId/results'
+      path: '/results'
+      fullPath: '/seasons/$seasonId/results'
+      preLoaderRoute: typeof SeasonsSeasonIdResultsRouteImport
+      parentRoute: typeof SeasonsSeasonIdRoute
+    }
+    '/bowlers/sub/$substituteId': {
+      id: '/bowlers/sub/$substituteId'
+      path: '/sub/$substituteId'
+      fullPath: '/bowlers/sub/$substituteId'
+      preLoaderRoute: typeof BowlersSubSubstituteIdRouteImport
+      parentRoute: typeof BowlersRoute
+    }
+    '/admin/seasons/$seasonId': {
+      id: '/admin/seasons/$seasonId'
+      path: '/$seasonId'
+      fullPath: '/admin/seasons/$seasonId'
+      preLoaderRoute: typeof AdminSeasonsSeasonIdRouteImport
+      parentRoute: typeof AdminSeasonsRoute
     }
     '/seasons/$seasonId/bowlers/$participantRef': {
       id: '/seasons/$seasonId/bowlers/$participantRef'
@@ -807,13 +807,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}
