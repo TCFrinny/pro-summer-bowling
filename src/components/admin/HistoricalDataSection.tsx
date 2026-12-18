@@ -55,6 +55,7 @@ import {
   type SideEditorState,
 } from "@/components/linescore/MatchLinescoreEditor";
 import type { GameLinescore } from "@/lib/duckpin";
+import { HistoricalBulkImport } from "@/components/admin/HistoricalBulkImport";
 
 interface Props {
   seasonId: string;
@@ -80,6 +81,7 @@ export function HistoricalDataSection({ seasonId, seasonLabel, isCurrent, totalW
         <RebuildSnapshotButton seasonId={seasonId} />
       </header>
       <ProgressCard seasonId={seasonId} />
+      <HistoricalBulkImport seasonId={seasonId} seasonLabel={seasonLabel} />
       <WeeksBlock seasonId={seasonId} totalWeeksHint={totalWeeksHint} lanePairLabels={lanePairLabels} pointSystem={pointSystem} />
       <SummaryRecordsBlock seasonId={seasonId} />
     </section>

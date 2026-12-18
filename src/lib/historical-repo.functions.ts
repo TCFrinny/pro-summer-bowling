@@ -53,6 +53,9 @@ import {
   type GamesBowledMask, type NullableGameTriple, type NullableLinescoreTriple,
 } from "@/lib/historical-partial";
 import {
+  planHistoricalImport, resultSignature, type ImportExistingState,
+} from "@/lib/historical-import-plan";
+import {
   extractHistoricalAdvancedContribution,
   type CareerAdvancedContribution,
 } from "@/lib/career-advanced";
@@ -1288,6 +1291,307 @@ export const adminHistoricalProgress = createServerFn({ method: "GET" })
       snapshotBuiltAt: snap.error ? null : (snap.data?.built_at ?? null),
       historicalAvailable: !wc.error,
     };
+  });
+
+// =============================================================
+// BULK IMPORT (v2.0.17) — two-workbook historical season importer
+// =============================================================
+//
+// The browser parses the workbooks and sends ONE normalized payload. This
+// action reloads the season, re-validates the whole payload with the same
+// pure planner the preview used, and only then writes — in a handful of
+// bulk statements, never one request per game. The snapshot is rebuilt once.
+//
+// There is no multi-statement transaction available without a database
+// function, so the writes are an ordered server batch: every step records
+// how to undo itself and a failure rolls the earlier steps back best-effort.
+
+interface HistoricalImportLoad {
+  state: ImportExistingState;
+  rawSlots: Map<string, Record<string, unknown>>;
+  rawResults: Map<string, Record<string, unknown>>;
+}
+
+async function loadHistoricalImportState(sb: Sb, seasonId: string): Promise<HistoricalImportLoad> {
+  const season = await ensureNonCurrentSeason(sb, seasonId);
+  const from = sb.from as unknown as LooseFrom;
+  const [participants, lanePairs, weeksQ, slotsQ, resultsQ] = await Promise.all([
+    loadParticipants(sb, seasonId),
+    loadLanePairConfig(sb, seasonId),
+    from("historical_weeks").select("id,week_number,published").eq("season_id", seasonId),
+    from("historical_schedule_slots").select("*").eq("season_id", seasonId),
+    from("historical_match_results").select("*").eq("season_id", seasonId),
+  ]);
+  for (const [q, label] of [[weeksQ, "historical_weeks"], [slotsQ, "historical_schedule_slots"], [resultsQ, "historical_match_results"]] as const) {
+    if (q.error) {
+      if (isMissingTable(q.error.code)) throw new Error("Historical schema not available. Apply pending migration first.");
+      throw new Error(`${label} load failed: ${q.error.message}`);
+    }
+  }
+  // Names that safely identify a seasonal participant: the linked person's
+  // display name and saved aliases. Optional — a lookup failure only means
+  // fewer names resolve automatically.
+  const personIds = [...new Set(participants.map((p) => p.personId).filter((id): id is string => !!id))];
+  const aliasByPerson = new Map<string, string[]>();
+  if (personIds.length > 0) {
+    const [people, aliases] = await Promise.all([
+      from("people").select("id,display_name").in("id", personIds),
+      from("person_aliases").select("person_id,alias").in("person_id", personIds),
+    ]);
+    const add = (id: unknown, name: unknown) => {
+      if (!id || !name) return;
+      aliasByPerson.set(String(id), [...(aliasByPerson.get(String(id)) ?? []), String(name)]);
+    };
+    if (!people.error) for (const p of (people.data ?? []) as Array<Record<string, unknown>>) add(p.id, p.display_name);
+    if (!aliases.error) for (const a of (aliases.data ?? []) as Array<Record<string, unknown>>) add(a.person_id, a.alias);
+  }
+  const rawSlots = new Map<string, Record<string, unknown>>();
+  for (const s of (slotsQ.data ?? []) as Array<Record<string, unknown>>) rawSlots.set(String(s.id), s);
+  const rawResults = new Map<string, Record<string, unknown>>();
+  for (const r of (resultsQ.data ?? []) as Array<Record<string, unknown>>) rawResults.set(String(r.slot_id), r);
+  return {
+    rawSlots, rawResults,
+    state: {
+      pointSystem: season.pointSystem,
+      participants: participants.map((p) => ({
+        ref: p.ref, role: p.role, name: p.displayName, bowlerNumber: p.bowlerNumber ?? null,
+        handicap: p.handicap ?? 0, entryAverage: p.startingAverage ?? 0,
+        aliases: p.personId ? (aliasByPerson.get(p.personId) ?? []) : [],
+      })),
+      lanePairs,
+      weeks: ((weeksQ.data ?? []) as Array<Record<string, unknown>>).map((w) => ({
+        id: String(w.id), weekNumber: Number(w.week_number), published: w.published === true,
+      })),
+      slots: [...rawSlots.values()].map((s) => ({
+        id: String(s.id), weekId: String(s.week_id), lanePair: String(s.lane_pair), slot: Number(s.slot),
+        bowlerARef: String(s.bowler_a_ref), bowlerBRef: String(s.bowler_b_ref),
+      })),
+      results: [...rawResults.values()].map((r) => ({
+        slotId: String(r.slot_id),
+        signature: resultSignature({
+          detailMode: (r.detail_mode as string | null) ?? null,
+          sideA: r.side_a, sideB: r.side_b,
+          gameScoresA: r.game_scores_a, gameScoresB: r.game_scores_b,
+          linescoreA: r.linescore_a, linescoreB: r.linescore_b,
+          pointOverride: r.point_override,
+        }),
+      })),
+    },
+  };
+}
+
+/** Everything the import preview needs to resolve names and classify each
+ *  matchup as NEW / SAME / CONFLICT. Read-only. */
+export const adminGetHistoricalImportContext = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v) => z.object({ seasonId: z.string().uuid() }).parse(v))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { state } = await loadHistoricalImportState(context.supabase, data.seasonId);
+    return state;
+  });
+
+const importLinescoreGame = z.object({
+  marks: z.array(z.string().max(4)).length(10),
+  cumulatives: z.array(z.number().int().min(0).max(300)).length(10),
+}).nullable();
+const importMask = z.tuple([z.boolean(), z.boolean(), z.boolean()]).nullable();
+const importSide = z.object({
+  status: z.enum(["rostered", "substitute", "absent"]),
+  actualRef: z.string().min(1),
+  gamesBowled: importMask,
+});
+const bulkImportSchema = z.object({
+  seasonId: z.string().uuid(),
+  options: z.object({
+    createMissingWeeks: z.boolean(),
+    writeSchedule: z.boolean(),
+    importResults: z.boolean(),
+    rebuildSnapshot: z.boolean(),
+    publishImportedWeeks: z.boolean(),
+    allowPublished: z.boolean(),
+    confirmPublishedRisk: z.boolean(),
+  }),
+  matches: z.array(z.object({
+    key: z.string().min(1).max(400),
+    weekNumber: z.number().int().min(1).max(60),
+    lanePair: z.string().min(1).max(20),
+    bowlerARef: z.string().min(1),
+    bowlerBRef: z.string().min(1),
+    action: z.enum(["import", "replace"]),
+    result: z.object({
+      detailMode: z.enum(["full_linescore", "game_scores"]),
+      sideA: importSide,
+      sideB: importSide,
+      gameScoresA: gameScoreTuple,
+      gameScoresB: gameScoreTuple,
+      linescoreA: z.array(importLinescoreGame).length(3).nullable(),
+      linescoreB: z.array(importLinescoreGame).length(3).nullable(),
+      pointOverride: z.object({
+        pointsA: z.number().min(0),
+        pointsB: z.number().min(0),
+        reason: z.string().max(500).optional(),
+      }).nullable(),
+    }).nullable(),
+  })).min(1).max(5000),
+});
+
+export const adminBulkImportHistoricalSeason = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((v) => bulkImportSchema.parse(v))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const sb = context.supabase;
+    const from = sb.from as unknown as LooseFrom;
+    const { state, rawSlots, rawResults } = await loadHistoricalImportState(sb, data.seasonId);
+
+    // ---- validate EVERYTHING before the first write --------------------
+    const plan = planHistoricalImport(state, data.matches, data.options);
+    if (plan.errors.length > 0) {
+      const more = plan.errors.length > 5 ? ` (+${plan.errors.length - 5} more)` : "";
+      throw new Error(`Import blocked — nothing was written. ${plan.errors.slice(0, 5).join(" | ")}${more}`);
+    }
+    if (plan.publishedAckMissing) {
+      throw new Error(
+        `Import blocked — nothing was written. Week ${plan.publishedWeeksTouched.join(", ")} is published. ` +
+        "Set allowPublished=true and confirm the high-risk change to modify published weeks.",
+      );
+    }
+    const writes = plan.matches.filter((p) => p.action === "write");
+    for (const p of writes) {
+      if (!p.row || p.row.detail_mode !== "full_linescore") continue;
+      const ctx = `Week ${p.weekNumber} · Lanes ${p.lanePair}`;
+      if (p.row.linescore_a) {
+        p.row.linescore_a = canonicalizeSideLinescore(p.row.linescore_a, p.row.game_scores_a, `${ctx} side A`, p.row.side_a["gamesBowled"] as boolean[] | undefined);
+      }
+      if (p.row.linescore_b) {
+        p.row.linescore_b = canonicalizeSideLinescore(p.row.linescore_b, p.row.game_scores_b, `${ctx} side B`, p.row.side_b["gamesBowled"] as boolean[] | undefined);
+      }
+    }
+    const summary = {
+      weeksCreated: 0, slotsCreated: 0, slotsRemoved: 0, resultsWritten: 0,
+      unchanged: plan.counts.same, skipped: plan.counts.skip, weeksPublished: 0,
+      snapshotRebuilt: false, snapshotError: null as string | null,
+    };
+    if (writes.length === 0 && plan.weeksToPublish.length === 0) return summary;
+
+    const must = <T,>(q: { data: T; error: { message: string } | null }, label: string): T => {
+      if (q.error) throw new Error(`${label}: ${q.error.message}`);
+      return q.data;
+    };
+    const names = new Map(state.participants.map((p) => [p.ref, p] as const));
+    const undo: Array<{ label: string; run: () => Promise<void> }> = [];
+    try {
+      // 1. weeks (date stays null — the workbook has none)
+      const weekIdByNumber = new Map(state.weeks.map((w) => [w.weekNumber, w.id] as const));
+      if (plan.weeksToCreate.length > 0) {
+        const ins = must(await from("historical_weeks")
+          .insert(plan.weeksToCreate.map((n) => ({ season_id: data.seasonId, week_number: n })))
+          .select("id,week_number"), "creating weeks") as Array<{ id: string; week_number: number }>;
+        const ids = ins.map((w) => String(w.id));
+        undo.push({ label: "remove created weeks", run: async () => {
+          must(await from("historical_weeks").delete().in("id", ids).eq("season_id", data.seasonId), "undo weeks");
+        } });
+        for (const w of ins) weekIdByNumber.set(Number(w.week_number), String(w.id));
+        summary.weeksCreated = ins.length;
+      }
+
+      // 2. slots a Replace removes (their results go with them)
+      const removeIds = [...new Set(writes.flatMap((p) => p.removes.map((r) => r.slotId)))];
+      if (removeIds.length > 0) {
+        const slotRows = removeIds.map((id) => rawSlots.get(id)).filter((r): r is Record<string, unknown> => !!r);
+        const resultRows = removeIds.map((id) => rawResults.get(id)).filter((r): r is Record<string, unknown> => !!r);
+        must(await from("historical_schedule_slots").delete().in("id", removeIds).eq("season_id", data.seasonId), "removing replaced slots");
+        undo.push({ label: "restore replaced slots", run: async () => {
+          must(await from("historical_schedule_slots").insert(slotRows), "undo slot removal");
+          if (resultRows.length > 0) must(await from("historical_match_results").insert(resultRows), "undo result removal");
+        } });
+        summary.slotsRemoved = removeIds.length;
+      }
+
+      // 3. new slots — names frozen from the roster
+      const slotIdByKey = new Map<string, string>();
+      const newSlots = writes.filter((p) => p.scheduleStatus !== "same");
+      if (newSlots.length > 0) {
+        const rows = newSlots.map((p) => {
+          const weekId = weekIdByNumber.get(p.weekNumber);
+          const a = names.get(p.bowlerARef), b = names.get(p.bowlerBRef);
+          if (!weekId || !a || !b || p.slot === null) throw new Error(`Week ${p.weekNumber} · Lanes ${p.lanePair}: slot could not be prepared.`);
+          return {
+            season_id: data.seasonId, week_id: weekId, lane_pair: p.lanePair, slot: p.slot,
+            bowler_a_ref: a.ref, bowler_b_ref: b.ref, name_a: a.name, name_b: b.name,
+            bowler_number_a: a.bowlerNumber, bowler_number_b: b.bowlerNumber,
+          };
+        });
+        const ins = must(await from("historical_schedule_slots").insert(rows)
+          .select("id,week_id,lane_pair,slot"), "creating schedule slots") as Array<Record<string, unknown>>;
+        const ids = ins.map((s) => String(s.id));
+        undo.push({ label: "remove created slots", run: async () => {
+          must(await from("historical_schedule_slots").delete().in("id", ids).eq("season_id", data.seasonId), "undo slots");
+        } });
+        const idByPlace = new Map<string, string>(ins.map((s) => [`${String(s.week_id)}|${String(s.lane_pair)}|${Number(s.slot)}`, String(s.id)] as const));
+        for (const p of newSlots) {
+          const id = idByPlace.get(`${weekIdByNumber.get(p.weekNumber) ?? ""}|${p.lanePair}|${String(p.slot)}`);
+          if (!id) throw new Error(`Week ${p.weekNumber} · Lanes ${p.lanePair}: created slot not returned.`);
+          slotIdByKey.set(p.key, id);
+        }
+        summary.slotsCreated = ins.length;
+      }
+
+      // 4. results — bulk upsert in chunks
+      const resultRows = writes.filter((p) => p.row).map((p) => {
+        const slotId = p.existingSlotId ?? slotIdByKey.get(p.key);
+        const weekId = weekIdByNumber.get(p.weekNumber);
+        if (!slotId || !weekId || !p.row) throw new Error(`Week ${p.weekNumber} · Lanes ${p.lanePair}: result has no schedule slot.`);
+        return { season_id: data.seasonId, week_id: weekId, slot_id: slotId, ...p.row };
+      });
+      if (resultRows.length > 0) {
+        const onExisting = resultRows.map((r) => r.slot_id).filter((id) => rawSlots.has(id));
+        const originals = onExisting.map((id) => rawResults.get(id)).filter((r): r is Record<string, unknown> => !!r);
+        undo.push({ label: "restore previous results", run: async () => {
+          if (onExisting.length > 0) {
+            must(await from("historical_match_results").delete().in("slot_id", onExisting).eq("season_id", data.seasonId), "undo results");
+          }
+          if (originals.length > 0) must(await from("historical_match_results").insert(originals), "undo replaced results");
+        } });
+        for (let i = 0; i < resultRows.length; i += 100) {
+          must(await from("historical_match_results")
+            .upsert(resultRows.slice(i, i + 100), { onConflict: "slot_id" }), "writing results");
+        }
+        summary.resultsWritten = resultRows.length;
+      }
+
+      // 5. publish — only when the admin ticked "Publish imported weeks"
+      const publishIds = plan.weeksToPublish.map((n) => weekIdByNumber.get(n)).filter((id): id is string => !!id);
+      if (publishIds.length > 0) {
+        must(await from("historical_weeks").update({ published: true }).in("id", publishIds).eq("season_id", data.seasonId), "publishing weeks");
+        undo.push({ label: "unpublish weeks", run: async () => {
+          must(await from("historical_weeks").update({ published: false }).in("id", publishIds).eq("season_id", data.seasonId), "undo publish");
+        } });
+        summary.weeksPublished = publishIds.length;
+      }
+    } catch (e) {
+      const failed: string[] = [];
+      for (const step of undo.reverse()) {
+        try { await step.run(); } catch (ue) { failed.push(`${step.label} (${ue instanceof Error ? ue.message : "failed"})`); }
+      }
+      const msg = e instanceof Error ? e.message : "unknown error";
+      throw new Error(`Import failed: ${msg}. ` + (failed.length === 0
+        ? "Every change made by this import was undone."
+        : `Some changes could NOT be undone: ${failed.join("; ")}. Review the season before retrying.`));
+    }
+
+    // 6. one snapshot rebuild for the whole batch. Result changes always
+    //    rebuild; the option only matters for a schedule-only import.
+    if (data.options.rebuildSnapshot || summary.resultsWritten > 0 || summary.slotsRemoved > 0) {
+      try {
+        await rebuildHistoricalSnapshotServer(sb, data.seasonId);
+        summary.snapshotRebuilt = true;
+      } catch (e) {
+        summary.snapshotError = e instanceof Error ? e.message : "snapshot rebuild failed";
+      }
+    }
+    return summary;
   });
 
 // =============================================================
