@@ -2,19 +2,39 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell, PageHeader, EmptyState } from "@/components/layout/AppShell";
 import { listPublicSeasons } from "@/lib/history-repo.functions";
-import { filterPublicSeasons } from "@/lib/season-history";
+import type { SeasonRecord } from "@/lib/season-history";
+import { buildSeasonsPageModel, type SeasonsPageModel } from "@/lib/seasons-page";
+import { snapshotQueryOptions } from "@/lib/public-snapshot";
 import { AllTimeLeaderboards } from "@/components/AllTimeLeaderboards";
 import { Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/seasons/")({
+  head: () => ({
+    meta: [
+      { title: "Seasons — Pro Summer Singles" },
+      { name: "description", content: "Current and publicly archived Pro Summer Singles duckpin seasons." },
+      { property: "og:title", content: "Seasons — Pro Summer Singles" },
+      { property: "og:description", content: "Current and publicly archived Pro Summer Singles duckpin seasons." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: SeasonsPage,
 });
 
 
 function SeasonsPage() {
   // listPublicSeasons already filters draft / archived-private on the SERVER.
-  // filterPublicSeasons here is a defense-in-depth ordering helper only.
+  // buildSeasonsPageModel repeats that rule locally as defense in depth.
   const q = useQuery({ queryKey: ["seasons", "public", "list"], queryFn: () => listPublicSeasons() });
+  const snapshot = useQuery(snapshotQueryOptions);
+  const model = q.data
+    ? buildSeasonsPageModel(q.data.seasons, {
+        hasSnapshot: snapshot.data != null,
+        isPending: snapshot.isPending || (snapshot.data === undefined && snapshot.fetchStatus === "fetching"),
+        isError: snapshot.isError,
+      })
+    : null;
   return (
     <AppShell>
       <PageHeader title="Seasons" subtitle="Current season, then archived seasons in reverse order." />
@@ -30,9 +50,9 @@ function SeasonsPage() {
           description="The multi-season history schema hasn't been applied to the database. Current-season pages continue to work normally."
         />
       )}
-      {q.data && q.data.seasons.length > 0 && (
+      {q.data && model && q.data.seasons.length > 0 && (
         <SeasonsList
-          seasons={filterPublicSeasons(q.data.seasons)}
+          model={model}
           bowlerCounts={q.data.bowlerCounts}
           champions={q.data.champions ?? {}}
           legacyOnly={!q.data.available}
@@ -45,21 +65,20 @@ function SeasonsPage() {
 
 
 function SeasonsList({
-  seasons,
+  model,
   bowlerCounts,
   champions,
   legacyOnly,
 }: {
-  seasons: ReturnType<typeof filterPublicSeasons>;
+  model: SeasonsPageModel;
   bowlerCounts: Record<string, number>;
   champions: Record<string, { displayName: string; personId: string | null }>;
   legacyOnly: boolean;
 }) {
-  if (seasons.length === 0) {
+  const { current, archived, currentState } = model;
+  if (!current && archived.length === 0) {
     return <EmptyState title="No public seasons yet" description="Archived seasons will appear here once published." />;
   }
-  const current = seasons[0].status === "current" ? seasons[0] : null;
-  const archived = current ? seasons.slice(1) : seasons;
   return (
     <div className="space-y-6">
       {legacyOnly && (
@@ -68,12 +87,29 @@ function SeasonsList({
         </div>
       )}
       {current && (
-        <section>
+        <section data-testid="current-season-section">
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">Current</h2>
-          <SeasonCard season={current} badge="Current" bowlerCount={bowlerCounts[current.id]} champion={null} />
+          {currentState === "loading" && (
+            <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground" role="status">
+              Loading current season data…
+            </div>
+          )}
+          {currentState === "preparing" && (
+            <div data-testid="current-season-preparing">
+              <div className="mb-1 font-display text-lg font-semibold">{current.label}</div>
+              <h3 className="mb-2 text-sm font-semibold">Season data is being prepared</h3>
+              <EmptyState
+                title="No published season data yet"
+                description="Standings, schedule, and results will appear here once the league admin publishes the current season. Check back soon."
+              />
+            </div>
+          )}
+          {currentState === "ready" && (
+            <SeasonCard season={current} badge="Current" bowlerCount={bowlerCounts[current.id]} champion={null} />
+          )}
         </section>
       )}
-      <section>
+      <section data-testid="archived-seasons-section">
         <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">Archived</h2>
         {archived.length === 0 ? (
           <EmptyState title="No archived seasons yet" description="This is the league's first tracked season." />
@@ -95,7 +131,7 @@ function SeasonCard({
   bowlerCount,
   champion,
 }: {
-  season: ReturnType<typeof filterPublicSeasons>[number];
+  season: SeasonRecord;
   badge: "Current" | "Archived";
   bowlerCount?: number;
   champion: { displayName: string; personId: string | null } | null;

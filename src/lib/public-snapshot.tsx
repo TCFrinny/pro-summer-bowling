@@ -26,6 +26,7 @@ import {
 } from "@/lib/mock-data";
 import { getLeagueState } from "@/lib/league-store";
 import { AppShell, EmptyState, PageHeader } from "@/components/layout/AppShell";
+import { isSeasonHistoryPath } from "@/lib/seasons-page";
 
 // ---------------------------------------------------------------------------
 // Provider installation
@@ -198,11 +199,12 @@ export function PublicSnapshotGate({ children }: { children: ReactNode }) {
 
 
 /** Convenience: wraps `<Outlet />` from the root, gating only non-admin,
- *  non-auth paths. Admin routes must stay reachable without the gate. */
+ *  non-auth current-season paths. Admin routes and the independent season
+ *  history subtree must stay reachable without a current-season snapshot. */
 export function RootPublicGate({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isPublic =
     !pathname.startsWith("/admin") && pathname !== "/admin-login";
-  if (!isPublic) return <>{children}</>;
+  if (!isPublic || isSeasonHistoryPath(pathname)) return <>{children}</>;
   return <PublicSnapshotGate>{children}</PublicSnapshotGate>;
 }

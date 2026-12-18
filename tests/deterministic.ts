@@ -37,6 +37,7 @@ import "./historical-phase-final";
 import "./historical-override-semantics";
 import "./historical-privacy-migration";
 import "./seasons-layout-outlet";
+import "./seasons-current-gate";
 import "./career-advanced";
 import "./career-records";
 import "./ratings";
